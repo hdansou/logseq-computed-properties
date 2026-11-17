@@ -1,12 +1,15 @@
 import type { GraphPort, PropertyInfo } from "./engine";
+import { dateValue, formatDate, isDate, type Value } from "./values";
 
 export const RULES_PAGE = "Plugin settings: Computed properties";
 
-/** The three host calls the plugin makes. src/index.ts passes the SDK; tests pass fakes. */
+/** The host calls the plugin makes. src/index.ts passes the SDK; tests pass fakes. */
 export interface HostSdk {
   query(text: string): Promise<unknown[]>;
-  setProperty(uuid: string, ident: string, value: number): Promise<unknown>;
+  setProperty(uuid: string, ident: string, value: unknown): Promise<unknown>;
   removeProperty(uuid: string, ident: string): Promise<unknown>;
+  /** Creates the journal page for a local date-time string such as 2026-12-25T12:00:00. */
+  createJournal(localNoon: string): Promise<unknown>;
 }
 
 export type Graph = GraphPort & { ruleLines(): Promise<string[]> };
@@ -20,17 +23,51 @@ const IS_TAG =
 const tagged = (tag: string) =>
   `[?t :block/title ${str(tag)}] ${IS_TAG} [?b :block/tags ?t] ${NOT_RECYCLED("?b")}`;
 
+/** Checkbox and DateTime values sit on the node itself. Every other type points at an entity. */
+const SCALAR_TYPES = ["checkbox", "datetime"];
+
+function journalDay(day: number): Value {
+  return dateValue(
+    new Date(Math.floor(day / 10000), (Math.floor(day / 100) % 100) - 1, day % 100).getTime(),
+    false,
+  );
+}
+
+/** Turns one stored value into a formula value. Evidence for each shape: tasks.md T6. */
+function decode(type: string, raw: unknown, number: unknown, title: unknown, day: unknown): Value {
+  if (type === "checkbox") return typeof raw === "boolean" ? raw : null;
+  if (type === "datetime") return typeof raw === "number" ? dateValue(raw, true) : null;
+  if (type === "number") return typeof number === "number" ? number : null;
+  if (type === "date") return typeof day === "number" && day > 0 ? journalDay(day) : null;
+  return typeof title === "string" ? title : null;
+}
+
 export function createGraph(sdk: HostSdk): Graph {
   const rows = async (text: string) => ((await sdk.query(text)) ?? []) as unknown[][];
+
+  async function journalId(value: Value): Promise<number> {
+    if (!isDate(value)) throw new Error("A Date property needs a date");
+    const find = async () =>
+      (await rows(`[:find ?e :where [?e :block/journal-day ${formatDate(value, "YYYYMMDD")}]]`))[0]?.[0];
+    let id = await find();
+    if (id === undefined) {
+      await sdk.createJournal(`${formatDate(value, "YYYY-MM-DD")}T12:00:00`);
+      id = await find();
+    }
+    if (typeof id !== "number") throw new Error(`No journal page for ${formatDate(value, "YYYY-MM-DD")}`);
+    return id;
+  }
+
   return {
     async properties(title) {
       const found = await rows(
-        `[:find ?i ?ty :where [?p :block/title ${str(title)}] [?p :db/ident ?i] [?p :logseq.property/type ?ty] (not [?p :logseq.property/deleted-at _])]`,
+        `[:find ?i ?ty ?card :where [?p :block/title ${str(title)}] [?p :db/ident ?i] [?p :logseq.property/type ?ty] [(get-else $ ?p :db/cardinality :db.cardinality/one) ?card] (not [?p :logseq.property/deleted-at _])]`,
       );
       return found.map(
-        ([ident, type]): PropertyInfo => ({
+        ([ident, type, cardinality]): PropertyInfo => ({
           ident: keyword(String(ident)),
           type: String(type).replace(/^:/, ""),
+          many: String(cardinality).endsWith("many"),
         }),
       );
     },
@@ -43,23 +80,33 @@ export function createGraph(sdk: HostSdk): Graph {
         String(uuid),
       );
     },
-    async values(tag, ident) {
-      const found = await rows(
-        `[:find ?u ?v :where ${tagged(tag)} [?b :block/uuid ?u] [?b ${keyword(ident)} ?pv] [?pv :logseq.property/value ?v]]`,
-      );
-      return found
-        .filter(([, value]) => typeof value === "number")
-        .map(([uuid, value]): [string, number] => [String(uuid), value as number]);
+    async values(tag, property) {
+      const base = `${tagged(tag)} [?b :block/uuid ?u] [?b ${keyword(property.ident)} ?raw]`;
+      const found = SCALAR_TYPES.includes(property.type)
+        ? await rows(`[:find ?u ?raw :where ${base}]`)
+        : await rows(
+            `[:find ?u ?raw ?number ?title ?day :where ${base} [(get-else $ ?raw :logseq.property/value "") ?number] [(get-else $ ?raw :block/title "") ?title] [(get-else $ ?raw :block/journal-day 0) ?day]]`,
+          );
+      const byNode = new Map<string, Value[]>();
+      for (const [uuid, raw, number, title, day] of found) {
+        const value = decode(property.type, raw, number, title, day);
+        if (value === null) continue;
+        byNode.set(String(uuid), [...(byNode.get(String(uuid)) ?? []), value]);
+      }
+      return [...byNode].map(([uuid, values]): [string, Value] => [uuid, property.many ? values : values[0]]);
     },
-    async links(tag, ident) {
+    async links(tag, property) {
       const found = await rows(
-        `[:find ?u ?lu :where ${tagged(tag)} [?b :block/uuid ?u] [?b ${keyword(ident)} ?l] [?l :block/uuid ?lu]]`,
+        `[:find ?u ?lu :where ${tagged(tag)} [?b :block/uuid ?u] [?b ${keyword(property.ident)} ?l] [?l :block/uuid ?lu]]`,
       );
       return found.map(([source, target]): [string, string] => [String(source), String(target)]);
     },
-    async write(uuid, ident, value) {
-      if (value === null) await sdk.removeProperty(uuid, ident);
-      else await sdk.setProperty(uuid, ident, value);
+    async write(uuid, property, value) {
+      // Writing a list adds to the stored values, so a many-valued property is cleared first.
+      if (value === null || property.many) await sdk.removeProperty(uuid, property.ident);
+      if (value === null || (Array.isArray(value) && value.length === 0)) return;
+      const stored = property.type === "date" ? await journalId(value) : isDate(value) ? value.ms : value;
+      await sdk.setProperty(uuid, property.ident, stored);
     },
     async ruleLines() {
       const found = await rows(

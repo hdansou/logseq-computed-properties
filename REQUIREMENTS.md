@@ -14,20 +14,20 @@ Rules live on the page `Plugin settings: Computed properties`, one rule per top-
 | Rollup | `Tag.Target = fn(Source tag.Property via Link property)` | `Account.Balance = sum(Transaction.Amount via Account)` |
 | Count | `Tag.Target = count(Source tag via Link property)` | `Account.Transaction count = count(Transaction via Account)` |
 
-- Expressions: numbers, property names, `+ - * /`, parentheses, unary minus. A name with an operator character goes in square brackets: `[Net-price]`.
+- Formulas: numbers, text, booleans, property names, arithmetic, comparison, `&& || !`, and the functions listed in README.md. A name with an operator character goes in square brackets: `[Net-price]`.
 - Rollup functions: `sum`, `count`, `avg`, `min`, `max`.
 - `via` names a node property on the source nodes that points at the target node.
 
 ## Behaviour
 
-1. Results are stored in the target property, which must already exist with type Number.
-2. A formula result is removed when an input is missing or the divisor is zero.
+1. Results are stored in the target property, which must already exist. Formula targets: Number, Text, Checkbox, Date, DateTime, or many-valued Text. Rollup targets: Number. A result that does not match the target type is an error for that rule.
+2. A formula result is removed when it is empty (a missing input that the formula does not handle, or a zero divisor).
 3. A rollup target with no source nodes gets 0 for `sum` and `count`, and no value for `avg`, `min`, `max`.
 4. Only changed values are written.
-5. Rules are recalculated when the graph changes, when the graph opens, and on the command `Computed properties: recalculate`.
+5. Rules are recalculated when the graph changes, on navigation, hourly, when the graph opens, and on the command `Computed properties: recalculate`.
 6. A rule that cannot be resolved (unknown tag or property, wrong type, self reference) is skipped and reported; other rules still run.
 7. Nodes in the recycle bin are not counted.
 
 ## Non-goals for 0.1.0
 
-Grouped reports, tag inheritance, running balance, non-number results, file graphs.
+Grouped reports, tag inheritance, running balance, node (link) results, file graphs.

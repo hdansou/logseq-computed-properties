@@ -1,125 +1,255 @@
-// Arithmetic over property names: numbers, names, + - * /, parentheses, unary minus.
-// A name is any run of characters without an operator; [brackets] allow operators inside a name.
+// The formula language: numbers, "text", true/false, property names, operators and function calls.
+// A property name is any run of characters without an operator character, so names may contain spaces;
+// [brackets] allow operator characters inside a name. Boolean operators are symbols (&& || !) so that
+// words such as "and" stay usable in names.
+
+import { type Context, compare, FUNCTIONS } from "./functions";
+import { addDays, daysBetween, isDate, round, toText, typeName, type Value, valuesEqual } from "./values";
+
+type BinaryOp = "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<" | "<=" | ">" | ">=" | "&&" | "||";
 
 export type Expr =
-  | { type: "number"; value: number }
+  | { type: "literal"; value: Value }
   | { type: "name"; name: string }
-  | { type: "negate"; operand: Expr }
-  | { type: "binary"; op: "+" | "-" | "*" | "/"; left: Expr; right: Expr };
+  | { type: "unary"; op: "-" | "!"; operand: Expr }
+  | { type: "binary"; op: BinaryOp; left: Expr; right: Expr }
+  | { type: "call"; fn: string; args: Expr[] };
 
-type Token = { type: "number"; value: number } | { type: "name"; name: string } | { type: "op"; op: string };
+type Token = { type: "literal"; value: Value } | { type: "name"; name: string } | { type: "op"; op: string };
 
-const OPERATORS = "+-*/()";
+const SYMBOLS = ["&&", "||", "==", "!=", "<=", ">=", "+", "-", "*", "/", "%", "(", ")", ",", "<", ">", "!"];
+const SPECIAL = '+-*/%(),<>=!&|"[]';
 const NUMBER = /^\d+(\.\d+)?$/;
+/** Names bound inside the second argument of filter and map. */
+const LAMBDA_NAMES = ["value", "index"];
 
 function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
   let i = 0;
   while (i < text.length) {
     const ch = text[i];
+    const symbol = SYMBOLS.find((s) => text.startsWith(s, i));
     if (/\s/.test(ch)) {
       i++;
-    } else if (OPERATORS.includes(ch)) {
-      tokens.push({ type: "op", op: ch });
+    } else if (symbol) {
+      tokens.push({ type: "op", op: symbol });
+      i += symbol.length;
+    } else if (ch === '"') {
+      let value = "";
       i++;
+      while (i < text.length && text[i] !== '"') {
+        if (text[i] === "\\" && i + 1 < text.length) i++;
+        value += text[i++];
+      }
+      if (i >= text.length) throw new Error('Missing closing " in formula');
+      i++;
+      tokens.push({ type: "literal", value });
     } else if (ch === "[") {
       const end = text.indexOf("]", i);
-      if (end < 0) throw new Error("Missing ] in expression");
+      if (end < 0) throw new Error("Missing ] in formula");
       tokens.push({ type: "name", name: text.slice(i + 1, end).trim() });
       i = end + 1;
+    } else if (SPECIAL.includes(ch)) {
+      throw new Error(`Unexpected ${ch} in formula`);
     } else {
       let end = i;
-      while (end < text.length && !OPERATORS.includes(text[end]) && text[end] !== "[") end++;
+      while (end < text.length && !SPECIAL.includes(text[end])) end++;
       const word = text.slice(i, end).trim();
-      tokens.push(NUMBER.test(word) ? { type: "number", value: Number(word) } : { type: "name", name: word });
+      if (NUMBER.test(word)) tokens.push({ type: "literal", value: Number(word) });
+      else if (word === "true" || word === "false") tokens.push({ type: "literal", value: word === "true" });
+      else tokens.push({ type: "name", name: word });
       i = end;
     }
   }
   return tokens;
 }
 
+const LEVELS: BinaryOp[][] = [
+  ["||"],
+  ["&&"],
+  ["==", "!=", "<", "<=", ">", ">="],
+  ["+", "-"],
+  ["*", "/", "%"],
+];
+
 export function parseExpression(text: string): Expr {
   const tokens = tokenize(text);
   let pos = 0;
-  const isOp = (op: string) => {
+  const peekOp = () => {
     const token = tokens[pos];
-    return token?.type === "op" && token.op === op;
+    return token?.type === "op" ? token.op : null;
   };
+  const take = (op: string) => {
+    if (peekOp() !== op) throw new Error(`Missing ${op} in formula`);
+    pos++;
+  };
+
+  function call(name: string): Expr {
+    const fn = name.toLowerCase();
+    const spec = FUNCTIONS[fn];
+    if (!spec) throw new Error(`Unknown function ${name}()`);
+    take("(");
+    const args: Expr[] = [];
+    if (peekOp() !== ")") {
+      do args.push(level(0));
+      while (peekOp() === "," && ++pos);
+    }
+    take(")");
+    if (args.length < spec.min || args.length > spec.max) {
+      const wanted =
+        spec.min === spec.max
+          ? `${spec.min}`
+          : `${spec.min} to ${spec.max === Infinity ? "any number of" : spec.max}`;
+      throw new Error(`${name}() takes ${wanted} argument(s), got ${args.length}`);
+    }
+    return { type: "call", fn, args };
+  }
 
   function primary(): Expr {
     const token = tokens[pos++];
-    if (!token) throw new Error("Expression ends too early");
-    if (token.type === "number") return token;
+    if (!token) throw new Error("Formula ends too early");
+    if (token.type === "literal") return token;
     if (token.type === "name") {
       if (!token.name) throw new Error("Empty property name");
-      return token;
+      return peekOp() === "(" ? call(token.name) : token;
     }
-    if (token.op === "-") return { type: "negate", operand: primary() };
+    if (token.op === "-" || token.op === "!") return { type: "unary", op: token.op, operand: primary() };
     if (token.op === "(") {
-      const inner = sum();
-      if (!isOp(")")) throw new Error("Missing ) in expression");
-      pos++;
+      const inner = level(0);
+      take(")");
       return inner;
     }
-    throw new Error(`Unexpected ${token.op} in expression`);
+    throw new Error(`Unexpected ${token.op} in formula`);
   }
 
-  function product(): Expr {
-    let left = primary();
-    while (isOp("*") || isOp("/")) {
-      const op = (tokens[pos++] as { op: "*" | "/" }).op;
-      left = { type: "binary", op, left, right: primary() };
+  function level(depth: number): Expr {
+    if (depth === LEVELS.length) return primary();
+    let left = level(depth + 1);
+    for (let op = peekOp(); op && (LEVELS[depth] as string[]).includes(op); op = peekOp()) {
+      pos++;
+      left = { type: "binary", op: op as BinaryOp, left, right: level(depth + 1) };
     }
     return left;
   }
 
-  function sum(): Expr {
-    let left = product();
-    while (isOp("+") || isOp("-")) {
-      const op = (tokens[pos++] as { op: "+" | "-" }).op;
-      left = { type: "binary", op, left, right: product() };
-    }
-    return left;
-  }
-
-  const expr = sum();
-  if (pos < tokens.length) throw new Error("Unexpected text after expression");
+  const expr = level(0);
+  if (pos < tokens.length) throw new Error("Unexpected text after formula");
   return expr;
 }
 
+/** Property names a formula reads, in order of first use. */
 export function referencedNames(expr: Expr): string[] {
   const names = new Set<string>();
-  const walk = (node: Expr) => {
-    if (node.type === "name") names.add(node.name);
-    else if (node.type === "negate") walk(node.operand);
-    else if (node.type === "binary") {
-      walk(node.left);
-      walk(node.right);
+  const walk = (node: Expr, bound: string[]) => {
+    if (node.type === "name") {
+      if (!bound.includes(node.name)) names.add(node.name);
+    } else if (node.type === "unary") {
+      walk(node.operand, bound);
+    } else if (node.type === "binary") {
+      walk(node.left, bound);
+      walk(node.right, bound);
+    } else if (node.type === "call") {
+      const lambda = node.fn === "filter" || node.fn === "map";
+      node.args.forEach((arg, i) => {
+        walk(arg, lambda && i === 1 ? LAMBDA_NAMES : bound);
+      });
     }
   };
-  walk(expr);
+  walk(expr, []);
   return [...names];
 }
 
-/** Null when an input is missing or a divisor is zero. */
-export function evaluate(expr: Expr, values: Record<string, number>): number | null {
+export type Env = Context & { values: Record<string, Value> };
+
+function arithmetic(op: BinaryOp, left: Exclude<Value, null>, right: Exclude<Value, null>): Value {
+  if (op === "+" && (typeof left === "string" || typeof right === "string"))
+    return toText(left) + toText(right);
+  if (isDate(left)) {
+    if (op === "-" && isDate(right)) return daysBetween(left, right);
+    if ((op === "+" || op === "-") && typeof right === "number")
+      return addDays(left, op === "+" ? right : -right);
+  }
+  if (typeof left !== "number" || typeof right !== "number") {
+    throw new Error(`${op} needs numbers, got ${typeName(left)} and ${typeName(right)}`);
+  }
+  if (op === "+") return round(left + right);
+  if (op === "-") return round(left - right);
+  if (op === "*") return round(left * right);
+  if (right === 0) return null;
+  return round(op === "/" ? left / right : left % right);
+}
+
+const truthy = (value: Value, what: string): boolean => {
+  if (typeof value !== "boolean") throw new Error(`${what} needs true/false, got ${typeName(value)}`);
+  return value;
+};
+
+/** The result is null ("nothing") when an input is missing or a divisor is zero. Type mismatches throw. */
+export function evaluate(expr: Expr, env: Env): Value {
   switch (expr.type) {
-    case "number":
+    case "literal":
       return expr.value;
     case "name":
-      return values[expr.name] ?? null;
-    case "negate": {
-      const operand = evaluate(expr.operand, values);
-      return operand === null ? null : -operand;
+      return env.values[expr.name] ?? null;
+    case "unary": {
+      const operand = evaluate(expr.operand, env);
+      if (operand === null) return null;
+      if (expr.op === "!") return !truthy(operand, "!");
+      if (typeof operand !== "number") throw new Error(`- needs a number, got ${typeName(operand)}`);
+      return -operand;
     }
     case "binary": {
-      const left = evaluate(expr.left, values);
-      const right = evaluate(expr.right, values);
+      const left = evaluate(expr.left, env);
+      const right = evaluate(expr.right, env);
       if (left === null || right === null) return null;
-      if (expr.op === "+") return left + right;
-      if (expr.op === "-") return left - right;
-      if (expr.op === "*") return left * right;
-      return right === 0 ? null : left / right;
+      switch (expr.op) {
+        case "&&":
+          return truthy(left, "&&") && truthy(right, "&&");
+        case "||":
+          return truthy(left, "||") || truthy(right, "||");
+        case "==":
+          return valuesEqual(left, right);
+        case "!=":
+          return !valuesEqual(left, right);
+        case "<":
+          return compare(left, right) < 0;
+        case "<=":
+          return compare(left, right) <= 0;
+        case ">":
+          return compare(left, right) > 0;
+        case ">=":
+          return compare(left, right) >= 0;
+        default:
+          return arithmetic(expr.op, left, right);
+      }
     }
+    case "call":
+      return callFunction(expr.fn, expr.args, env);
   }
+}
+
+function callFunction(fn: string, args: Expr[], env: Env): Value {
+  const spec = FUNCTIONS[fn];
+  if (!("lazy" in spec)) {
+    const values = args.map((arg) => evaluate(arg, env));
+    return values.some((v) => v === null) ? null : spec.run(values as Exclude<Value, null>[], env, fn);
+  }
+  if (fn === "if") {
+    const condition = evaluate(args[0], env);
+    return condition === null ? null : evaluate(args[truthy(condition, "if") ? 1 : 2], env);
+  }
+  if (fn === "empty") {
+    const value = evaluate(args[0], env);
+    return value === null || value === "" || (Array.isArray(value) && value.length === 0);
+  }
+  if (fn === "default") return evaluate(args[0], env) ?? evaluate(args[1], env);
+
+  const items = evaluate(args[0], env);
+  if (items === null) return null;
+  if (!Array.isArray(items)) throw new Error(`${fn} expects a list, got ${typeName(items)}`);
+  const each = (value: Value, index: number) =>
+    evaluate(args[1], { ...env, values: { ...env.values, value, index } });
+  return fn === "map"
+    ? items.map(each)
+    : items.filter((value, index) => truthy(each(value, index), "filter"));
 }

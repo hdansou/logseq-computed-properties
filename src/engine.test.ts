@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { type GraphPort, runRules } from "./engine";
 import { parseRules } from "./rules";
+import { dateValue, type Value } from "./values";
 
-type Node = { uuid: string; tags: string[]; props: Record<string, number>; links?: Record<string, string> };
+type Node = { uuid: string; tags: string[]; props: Record<string, Value>; links?: Record<string, string> };
 
 function fakeGraph(nodes: Node[], properties: Record<string, string>) {
-  const writes: Array<[string, string, number | null]> = [];
+  const writes: Array<[string, string, Value]> = [];
   const port: GraphPort = {
     async properties(title) {
-      return title in properties ? [{ ident: `:p/${title}`, type: properties[title] }] : [];
+      if (!(title in properties)) return [];
+      const [type, many] = properties[title].split(" ");
+      return [{ ident: `:p/${title}`, type, many: many === "many" }];
     },
     async tagCount(title) {
       return nodes.some((n) => n.tags.includes(title)) || title === "Empty" ? 1 : 0;
@@ -16,17 +19,17 @@ function fakeGraph(nodes: Node[], properties: Record<string, string>) {
     async nodes(tag) {
       return nodes.filter((n) => n.tags.includes(tag)).map((n) => n.uuid);
     },
-    async values(tag, ident) {
+    async values(tag, { ident }) {
       const name = ident.slice(3);
       return nodes.filter((n) => n.tags.includes(tag) && name in n.props).map((n) => [n.uuid, n.props[name]]);
     },
-    async links(tag, ident) {
+    async links(tag, { ident }) {
       const name = ident.slice(3);
       return nodes
         .filter((n) => n.tags.includes(tag) && n.links?.[name])
         .map((n) => [n.uuid, n.links?.[name] as string]);
     },
-    async write(uuid, ident, value) {
+    async write(uuid, { ident }, value) {
       writes.push([uuid, ident, value]);
       const node = nodes.find((n) => n.uuid === uuid) as Node;
       if (value === null) delete node.props[ident.slice(3)];
@@ -36,12 +39,13 @@ function fakeGraph(nodes: Node[], properties: Record<string, string>) {
   return { port, writes };
 }
 
-const run = (lines: string[], port: GraphPort) => runRules(parseRules(lines).rules, port);
+const NOW = new Date(2026, 10, 17, 9, 0).getTime();
+const run = (lines: string[], port: GraphPort) => runRules(parseRules(lines).rules, port, NOW);
 
 describe("formula rules", () => {
   const properties = { Quantity: "number", "Unit price": "number", Total: "number", Note: "default" };
   const nodes = (): Node[] => [
-    { uuid: "a", tags: ["Purchase"], props: { Quantity: 3, "Unit price": 4.5 } },
+    { uuid: "a", tags: ["Purchase"], props: { Quantity: 3, "Unit price": 4.5, Note: "n" } },
     { uuid: "b", tags: ["Purchase"], props: { Quantity: 10, "Unit price": 1.2, Total: 12 } },
     { uuid: "c", tags: ["Purchase"], props: { Quantity: 2, Total: 99 } },
     { uuid: "d", tags: ["Other"], props: { Quantity: 1, "Unit price": 1 } },
@@ -79,7 +83,7 @@ describe("formula rules", () => {
     expect(results.map((r) => r.error)).toEqual([
       expect.stringMatching(/Price.*not found/),
       expect.stringMatching(/Nothing.*not found/),
-      expect.stringMatching(/Note.*Number/),
+      expect.stringMatching(/Note.*Text.*number/),
       expect.stringMatching(/Missing.*not found/),
     ]);
     expect(writes).toEqual([]);
@@ -137,6 +141,12 @@ describe("rollup rules", () => {
     const [result] = await run(["Account.Balance = sum(Transaction.Amount via Amount)"], port);
     expect(result.error).toMatch(/Amount.*Node/);
   });
+
+  it("requires a Number target", async () => {
+    const { port } = fakeGraph(nodes(), { ...properties, Label: "default" });
+    const [result] = await run(["Account.Label = sum(Transaction.Amount via Account)"], port);
+    expect(result.error).toMatch(/Label.*Number/);
+  });
 });
 
 describe("runRules", () => {
@@ -148,5 +158,74 @@ describe("runRules", () => {
     const results = await run(["Purchase.Nope = Quantity", "Purchase.Double = Quantity * 2"], port);
     expect(results[0].error).not.toBeNull();
     expect(writes).toEqual([["a", ":p/Double", 4]]);
+  });
+});
+
+describe("typed results", () => {
+  const properties = {
+    Amount: "number",
+    Kind: "default",
+    Big: "checkbox",
+    Due: "date",
+    Review: "date",
+    Stamp: "datetime",
+    Labels: "default many",
+    Shout: "default many",
+    Account: "node",
+  };
+  const nodes = (): Node[] => [
+    {
+      uuid: "a",
+      tags: ["T"],
+      props: {
+        Amount: -5,
+        Due: dateValue(new Date(2026, 10, 20).getTime(), false),
+        Labels: ["b", "a"],
+        Account: "Checking",
+      },
+    },
+    { uuid: "b", tags: ["T"], props: { Amount: 500, Kind: "Income", Big: true, Shout: ["A", "B"] } },
+  ];
+
+  it("stores text, checkbox, date and list results", async () => {
+    const { port, writes } = fakeGraph(nodes(), properties);
+    const results = await run(
+      [
+        'T.Kind = if(Amount < 0, "Expense", "Income")',
+        "T.Big = abs(Amount) >= 100",
+        "T.Review = Due + 14",
+        "T.Stamp = now()",
+        "T.Shout = map(sort(Labels), upper(value))",
+        'T.Kind = if(Account == "Checking", "From checking", "Other")',
+      ],
+      port,
+    );
+    expect(results.map((r) => r.error)).toEqual([null, null, null, null, null, null]);
+    expect(writes).toEqual([
+      ["a", ":p/Kind", "Expense"],
+      ["a", ":p/Big", false],
+      ["a", ":p/Review", dateValue(new Date(2026, 11, 4).getTime(), false)],
+      ["a", ":p/Stamp", dateValue(NOW, true)],
+      ["b", ":p/Stamp", dateValue(NOW, true)],
+      ["a", ":p/Shout", ["A", "B"]],
+      ["b", ":p/Shout", null],
+      ["a", ":p/Kind", "From checking"],
+      ["b", ":p/Kind", null],
+    ]);
+  });
+
+  it("rejects a result that does not fit the target type", async () => {
+    const { port, writes } = fakeGraph(nodes(), properties);
+    const results = await run(
+      ["T.Big = Amount", "T.Amount2 = 1", "T.Labels = Amount", "T.Account = Kind"],
+      port,
+    );
+    expect(results.map((r) => r.error)).toEqual([
+      expect.stringMatching(/Big.*Checkbox.*number/),
+      expect.stringMatching(/not found/),
+      expect.stringMatching(/Labels.*Text list.*number/),
+      expect.stringMatching(/Account.*must have type/),
+    ]);
+    expect(writes).toEqual([]);
   });
 });

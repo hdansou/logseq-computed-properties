@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { PropertyInfo } from "./engine";
 import { createGraph, RULES_PAGE } from "./graph";
+import { dateValue } from "./values";
 
 function sdk(answers: Array<[RegExp, unknown[]]>) {
   const queries: string[] = [];
@@ -7,6 +9,7 @@ function sdk(answers: Array<[RegExp, unknown[]]>) {
   return {
     queries,
     calls,
+    answers,
     port: createGraph({
       async query(text) {
         queries.push(text);
@@ -18,24 +21,29 @@ function sdk(answers: Array<[RegExp, unknown[]]>) {
       async removeProperty(...args) {
         calls.push(["remove", ...args]);
       },
+      async createJournal(day) {
+        calls.push(["journal", day]);
+        answers.push([/:block\/journal-day 20261225/, [[77]]]);
+      },
     }),
   };
 }
+const prop = (type: string, many = false): PropertyInfo => ({ ident: ":user.property/P-x", type, many });
 
 describe("createGraph", () => {
-  it("normalises property idents and types whatever form the host returns", async () => {
+  it("normalises idents, types and cardinality whatever form the host returns", async () => {
     const { port } = sdk([
       [
         /:logseq.property\/type/,
         [
-          ["user.property/Amount-x", "number"],
-          [":user.property/Amount-y", ":node"],
+          ["user.property/A-x", "number", "db.cardinality/one"],
+          [":user.property/A-y", ":default", ":db.cardinality/many"],
         ],
       ],
     ]);
-    expect(await port.properties("Amount")).toEqual([
-      { ident: ":user.property/Amount-x", type: "number" },
-      { ident: ":user.property/Amount-y", type: "node" },
+    expect(await port.properties("A")).toEqual([
+      { ident: ":user.property/A-x", type: "number", many: false },
+      { ident: ":user.property/A-y", type: "default", many: true },
     ]);
   });
 
@@ -46,18 +54,38 @@ describe("createGraph", () => {
     expect(queries[0]).toContain(":logseq.property/deleted-at");
   });
 
-  it("reads number values through the value entity", async () => {
-    const { port, queries } = sdk([
+  it("decodes each property type", async () => {
+    const entity = (rowsFor: unknown[]) => sdk([[/get-else/, rowsFor]]).port;
+    expect(await entity([["u1", 9, 2.5, "", 0]]).values("T", prop("number"))).toEqual([["u1", 2.5]]);
+    expect(await entity([["u1", 9, "", "hello", 0]]).values("T", prop("default"))).toEqual([["u1", "hello"]]);
+    expect(await entity([["u1", 9, "", "Checking", 0]]).values("T", prop("node"))).toEqual([
+      ["u1", "Checking"],
+    ]);
+    expect(await entity([["u1", 9, "", "Nov 20th, 2026", 20261120]]).values("T", prop("date"))).toEqual([
+      ["u1", dateValue(new Date(2026, 10, 20).getTime(), false)],
+    ]);
+    expect(
+      await entity([
+        ["u1", 9, "", "a", 0],
+        ["u1", 8, "", "b", 0],
+        ["u2", 7, "", "c", 0],
+      ]).values("T", prop("default", true)),
+    ).toEqual([
+      ["u1", ["a", "b"]],
+      ["u2", ["c"]],
+    ]);
+    const scalar = sdk([
       [
-        /:logseq.property\/value/,
+        /\?raw/,
         [
-          ["u1", 2.5],
-          ["u2", "x"],
+          ["u1", true],
+          ["u2", 1794900000000],
         ],
       ],
     ]);
-    expect(await port.values("Purchase", ":user.property/Total-x")).toEqual([["u1", 2.5]]);
-    expect(queries[0]).toContain("[?b :user.property/Total-x ?pv] [?pv :logseq.property/value ?v]");
+    expect(await scalar.port.values("T", prop("checkbox"))).toEqual([["u1", true]]);
+    expect(await scalar.port.values("T", prop("datetime"))).toEqual([["u2", dateValue(1794900000000, true)]]);
+    expect(scalar.queries[0]).not.toContain("get-else");
   });
 
   it("counts a missing tag as zero", async () => {
@@ -65,13 +93,41 @@ describe("createGraph", () => {
     expect(await sdk([[/count/, [[2]]]]).port.tagCount("Twice")).toBe(2);
   });
 
-  it("writes and removes by ident", async () => {
-    const { port, calls } = sdk([]);
-    await port.write("u1", ":user.property/Total-x", 4);
-    await port.write("u1", ":user.property/Total-x", null);
+  it("writes each type in the form the host accepts", async () => {
+    const { port, calls } = sdk([[/:block\/journal-day 20261120/, [[55]]]]);
+    await port.write("u", prop("number"), 4);
+    await port.write("u", prop("default"), "hi");
+    await port.write("u", prop("checkbox"), false);
+    await port.write("u", prop("datetime"), dateValue(123, true));
+    await port.write("u", prop("date"), dateValue(new Date(2026, 10, 20).getTime(), false));
+    await port.write("u", prop("number"), null);
     expect(calls).toEqual([
-      ["set", "u1", ":user.property/Total-x", 4],
-      ["remove", "u1", ":user.property/Total-x"],
+      ["set", "u", ":user.property/P-x", 4],
+      ["set", "u", ":user.property/P-x", "hi"],
+      ["set", "u", ":user.property/P-x", false],
+      ["set", "u", ":user.property/P-x", 123],
+      ["set", "u", ":user.property/P-x", 55],
+      ["remove", "u", ":user.property/P-x"],
+    ]);
+  });
+
+  it("creates a missing journal page before writing a date", async () => {
+    const { port, calls } = sdk([]);
+    await port.write("u", prop("date"), dateValue(new Date(2026, 11, 25).getTime(), false));
+    expect(calls).toEqual([
+      ["journal", "2026-12-25T12:00:00"],
+      ["set", "u", ":user.property/P-x", 77],
+    ]);
+  });
+
+  it("replaces a list by clearing it first", async () => {
+    const { port, calls } = sdk([]);
+    await port.write("u", prop("default", true), ["a", "b"]);
+    await port.write("u", prop("default", true), []);
+    expect(calls).toEqual([
+      ["remove", "u", ":user.property/P-x"],
+      ["set", "u", ":user.property/P-x", ["a", "b"]],
+      ["remove", "u", ":user.property/P-x"],
     ]);
   });
 

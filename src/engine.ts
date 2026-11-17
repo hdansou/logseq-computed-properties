@@ -1,29 +1,44 @@
-import { aggregate, diffValues, round, type Write } from "./compute";
+import { aggregate, diffValues, type Write } from "./compute";
 import { evaluate } from "./expr";
 import type { FormulaRule, RollupRule, Rule } from "./rules";
+import { isDate, startOfDay, toText, typeName, type Value } from "./values";
 
-export type PropertyInfo = { ident: string; type: string };
+/** A Logseq property: its attribute ident, its type (number, default, checkbox, date, datetime, url, node) and whether it holds many values. */
+export type PropertyInfo = { ident: string; type: string; many: boolean };
 
 /** What the engine needs from the graph. Tags and properties are named by title; uuids identify nodes. */
 export interface GraphPort {
   properties(title: string): Promise<PropertyInfo[]>;
   tagCount(title: string): Promise<number>;
   nodes(tag: string): Promise<string[]>;
-  values(tag: string, ident: string): Promise<Array<[string, number]>>;
-  links(tag: string, ident: string): Promise<Array<[string, string]>>;
-  write(uuid: string, ident: string, value: number | null): Promise<void>;
+  /** One entry per node that has the property. A many-valued property gives a list. */
+  values(tag: string, property: PropertyInfo): Promise<Array<[string, Value]>>;
+  links(tag: string, property: PropertyInfo): Promise<Array<[string, string]>>;
+  write(uuid: string, property: PropertyInfo, value: Value): Promise<void>;
 }
 
 export type RuleResult = { text: string; written: number; error: string | null };
 
-async function property(port: GraphPort, title: string, type: "number" | "node"): Promise<string> {
+const TYPE_LABELS: Record<string, string> = {
+  number: "Number",
+  default: "Text",
+  checkbox: "Checkbox",
+  date: "Date",
+  datetime: "DateTime",
+  url: "URL",
+  node: "Node",
+};
+const READABLE = Object.keys(TYPE_LABELS);
+const WRITABLE = ["number", "default", "checkbox", "date", "datetime"];
+
+async function property(port: GraphPort, title: string, types: string[]): Promise<PropertyInfo> {
   const found = await port.properties(title);
   if (found.length === 0) throw new Error(`Property "${title}" not found`);
   if (found.length > 1) throw new Error(`More than one property is named "${title}"`);
-  if (found[0].type !== type) {
-    throw new Error(`Property "${title}" must have type ${type === "number" ? "Number" : "Node"}`);
+  if (!types.includes(found[0].type)) {
+    throw new Error(`Property "${title}" must have type ${types.map((t) => TYPE_LABELS[t]).join(", ")}`);
   }
-  return found[0].ident;
+  return found[0];
 }
 
 async function tag(port: GraphPort, title: string): Promise<void> {
@@ -32,61 +47,95 @@ async function tag(port: GraphPort, title: string): Promise<void> {
   if (count > 1) throw new Error(`More than one tag is named "${title}"`);
 }
 
-async function formulaWrites(rule: FormulaRule, port: GraphPort, target: string): Promise<Write[]> {
-  const inputs = new Map<string, Map<string, number>>();
-  for (const name of rule.inputs) {
-    inputs.set(name, new Map(await port.values(rule.tag, await property(port, name, "number"))));
+/** Checks a formula result against the target property and shapes it for storing. */
+export function fitTarget(value: Value, target: PropertyInfo, title: string): Value {
+  if (value === null) return null;
+  const mismatch = () =>
+    new Error(
+      `"${title}" is a ${TYPE_LABELS[target.type]}${target.many ? " list" : ""} property, but the formula gives ${typeName(value)}`,
+    );
+  if (target.many) {
+    if (target.type !== "default")
+      throw new Error(`"${title}" holds many values; only Text lists can be computed`);
+    if (!Array.isArray(value)) throw mismatch();
+    const items = value.filter((item) => item !== null).map(toText);
+    return items.length === 0 ? null : items;
   }
-  const desired = new Map<string, number | null>();
+  if (Array.isArray(value)) throw mismatch();
+  if (target.type === "number" && typeof value === "number") return value;
+  if (target.type === "default" && typeof value === "string") return value;
+  if (target.type === "checkbox" && typeof value === "boolean") return value;
+  if (target.type === "datetime" && isDate(value)) return value;
+  if (target.type === "date" && isDate(value)) return startOfDay(value);
+  throw mismatch();
+}
+
+async function formulaWrites(
+  rule: FormulaRule,
+  port: GraphPort,
+  target: PropertyInfo,
+  now: number,
+): Promise<Write[]> {
+  const inputs = new Map<string, Map<string, Value>>();
+  for (const name of rule.inputs) {
+    inputs.set(name, new Map(await port.values(rule.tag, await property(port, name, READABLE))));
+  }
+  const desired = new Map<string, Value>();
   for (const uuid of await port.nodes(rule.tag)) {
-    const values: Record<string, number> = {};
-    for (const [name, byNode] of inputs) {
-      const value = byNode.get(uuid);
-      if (value !== undefined) values[name] = value;
-    }
-    const result = evaluate(rule.expr, values);
-    desired.set(uuid, result === null ? null : round(result));
+    const values: Record<string, Value> = {};
+    for (const [name, byNode] of inputs) values[name] = byNode.get(uuid) ?? null;
+    desired.set(uuid, fitTarget(evaluate(rule.expr, { values, now }), target, rule.target));
   }
   return diffValues(new Map(await port.values(rule.tag, target)), desired);
 }
 
-async function rollupWrites(rule: RollupRule, port: GraphPort, target: string): Promise<Write[]> {
+async function rollupWrites(rule: RollupRule, port: GraphPort, target: PropertyInfo): Promise<Write[]> {
+  if (target.type !== "number" || target.many)
+    throw new Error(`Property "${rule.target}" must have type Number`);
   await tag(port, rule.sourceTag);
-  const link = await property(port, rule.link, "node");
+  const link = await property(port, rule.link, ["node"]);
   const amounts =
     rule.sourceProperty === null
       ? null
-      : new Map(await port.values(rule.sourceTag, await property(port, rule.sourceProperty, "number")));
+      : new Map(await port.values(rule.sourceTag, await property(port, rule.sourceProperty, ["number"])));
 
   const grouped = new Map<string, number[]>((await port.nodes(rule.tag)).map((uuid) => [uuid, []]));
   for (const [source, targetNode] of await port.links(rule.sourceTag, link)) {
     const bucket = grouped.get(targetNode);
     if (!bucket) continue;
+    const amount = amounts?.get(source);
     if (amounts === null) bucket.push(1);
-    else if (amounts.has(source)) bucket.push(amounts.get(source) as number);
+    else if (typeof amount === "number") bucket.push(amount);
   }
-  const desired = new Map<string, number | null>();
+  const desired = new Map<string, Value>();
   for (const [uuid, values] of grouped) desired.set(uuid, aggregate(rule.fn, values));
   return diffValues(new Map(await port.values(rule.tag, target)), desired);
 }
 
-async function runRule(rule: Rule, port: GraphPort): Promise<number> {
+async function runRule(rule: Rule, port: GraphPort, now: number): Promise<number> {
   await tag(port, rule.tag);
-  const target = await property(port, rule.target, "number");
+  const target = await property(port, rule.target, WRITABLE);
   const writes =
     rule.kind === "formula"
-      ? await formulaWrites(rule, port, target)
+      ? await formulaWrites(rule, port, target, now)
       : await rollupWrites(rule, port, target);
   for (const { uuid, value } of writes) await port.write(uuid, target, value);
   return writes.length;
 }
 
+/** now() has minute precision: a stored value that changed on every run would never settle. */
+export const currentMinute = () => Math.floor(Date.now() / 60000) * 60000;
+
 /** Runs rules in order. A failing rule is reported and does not stop the others. */
-export async function runRules(rules: Rule[], port: GraphPort): Promise<RuleResult[]> {
+export async function runRules(
+  rules: Rule[],
+  port: GraphPort,
+  now: number = currentMinute(),
+): Promise<RuleResult[]> {
   const results: RuleResult[] = [];
   for (const rule of rules) {
     try {
-      results.push({ text: rule.text, written: await runRule(rule, port), error: null });
+      results.push({ text: rule.text, written: await runRule(rule, port, now), error: null });
     } catch (err) {
       results.push({ text: rule.text, written: 0, error: (err as Error).message });
     }

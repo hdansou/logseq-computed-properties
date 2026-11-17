@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { aggregate, diffValues, round } from "./compute";
+import { aggregate, diffValues } from "./compute";
+import { dateValue, round, type Value } from "./values";
 
 describe("aggregate", () => {
   it("sums, counts, averages and finds bounds", () => {
@@ -33,7 +34,7 @@ describe("diffValues", () => {
       ["b", 2],
       ["c", 3],
     ]);
-    const desired = new Map<string, number | null>([
+    const desired = new Map<string, Value>([
       ["a", 1],
       ["b", 5],
       ["c", null],
@@ -44,6 +45,24 @@ describe("diffValues", () => {
       { uuid: "b", value: 5 },
       { uuid: "c", value: null },
       { uuid: "d", value: 4 },
+    ]);
+  });
+  it("compares text, dates and lists by content", () => {
+    const current = new Map<string, Value>([
+      ["a", "x"],
+      ["b", dateValue(5, false)],
+      ["c", ["q", "p"]],
+      ["d", true],
+    ]);
+    const desired = new Map<string, Value>([
+      ["a", "y"],
+      ["b", dateValue(5, false)],
+      ["c", ["p", "q"]],
+      ["d", false],
+    ]);
+    expect(diffValues(current, desired)).toEqual([
+      { uuid: "a", value: "y" },
+      { uuid: "d", value: false },
     ]);
   });
 });

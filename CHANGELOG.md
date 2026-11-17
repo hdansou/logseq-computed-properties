@@ -1,0 +1,9 @@
+# Changelog
+
+## 0.1.0 (unreleased)
+
+- Formula rules: `Tag.Property = formula`, computed per node and stored in the property.
+- Formula language: arithmetic, comparison, `&& || !`, text, dates, lists and 37 functions.
+- Rollup rules: `sum`, `count`, `avg`, `min`, `max` over nodes that link to the target node.
+- Results stored in Number, Text, Checkbox, Date, DateTime and many-valued Text properties.
+- Recalculation on graph change, on navigation, hourly, and on command.
