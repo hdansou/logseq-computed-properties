@@ -17,6 +17,7 @@
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "test": "vitest run",
+    "probe:build": "bun build scripts/probe-entry.ts --format=iife --outfile=/tmp/cp-probe.js",
     "validate": "bun run typecheck && bun run lint && bun run test && bun run build"
   },
   "dependencies": {
