@@ -68,7 +68,12 @@ describe("formula rules", () => {
   it("reports unknown names and wrong types without writing", async () => {
     const { port, writes } = fakeGraph(nodes(), properties);
     const results = await run(
-      ["Purchase.Total = Quantity * Price", "Nothing.Total = Quantity", "Purchase.Note = Quantity", "Purchase.Missing = Quantity"],
+      [
+        "Purchase.Total = Quantity * Price",
+        "Nothing.Total = Quantity",
+        "Purchase.Note = Quantity",
+        "Purchase.Missing = Quantity",
+      ],
       port,
     );
     expect(results.map((r) => r.error)).toEqual([
@@ -82,7 +87,13 @@ describe("formula rules", () => {
 });
 
 describe("rollup rules", () => {
-  const properties = { Amount: "number", Balance: "number", Count: "number", Largest: "number", Account: "node" };
+  const properties = {
+    Amount: "number",
+    Balance: "number",
+    Count: "number",
+    Largest: "number",
+    Account: "node",
+  };
   const nodes = (): Node[] => [
     { uuid: "checking", tags: ["Account"], props: {} },
     { uuid: "savings", tags: ["Account"], props: { Balance: 7, Largest: 3 } },
@@ -130,10 +141,10 @@ describe("rollup rules", () => {
 
 describe("runRules", () => {
   it("keeps going after a rule fails", async () => {
-    const { port, writes } = fakeGraph(
-      [{ uuid: "a", tags: ["Purchase"], props: { Quantity: 2 } }],
-      { Quantity: "number", Double: "number" },
-    );
+    const { port, writes } = fakeGraph([{ uuid: "a", tags: ["Purchase"], props: { Quantity: 2 } }], {
+      Quantity: "number",
+      Double: "number",
+    });
     const results = await run(["Purchase.Nope = Quantity", "Purchase.Double = Quantity * 2"], port);
     expect(results[0].error).not.toBeNull();
     expect(writes).toEqual([["a", ":p/Double", 4]]);

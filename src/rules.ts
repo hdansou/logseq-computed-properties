@@ -2,7 +2,14 @@ import { type Expr, parseExpression, referencedNames } from "./expr";
 
 export type RollupFn = "sum" | "count" | "avg" | "min" | "max";
 
-export type FormulaRule = { kind: "formula"; text: string; tag: string; target: string; expr: Expr; inputs: string[] };
+export type FormulaRule = {
+  kind: "formula";
+  text: string;
+  tag: string;
+  target: string;
+  expr: Expr;
+  inputs: string[];
+};
 export type RollupRule = {
   kind: "rollup";
   text: string;

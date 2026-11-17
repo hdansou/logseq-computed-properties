@@ -15,8 +15,10 @@ const str = (text: string) => JSON.stringify(text);
 const keyword = (text: string) => (text.startsWith(":") ? text : `:${text}`);
 const NOT_RECYCLED = (v: string) =>
   `(not [${v} :logseq.property/deleted-at _]) (not-join [${v}] [${v} :block/page ?pg] [?pg :logseq.property/deleted-at _])`;
-const IS_TAG = "[?t :block/tags ?tt] [?tt :db/ident :logseq.class/Tag] (not [?t :logseq.property/deleted-at _])";
-const tagged = (tag: string) => `[?t :block/title ${str(tag)}] ${IS_TAG} [?b :block/tags ?t] ${NOT_RECYCLED("?b")}`;
+const IS_TAG =
+  "[?t :block/tags ?tt] [?tt :db/ident :logseq.class/Tag] (not [?t :logseq.property/deleted-at _])";
+const tagged = (tag: string) =>
+  `[?t :block/title ${str(tag)}] ${IS_TAG} [?b :block/tags ?t] ${NOT_RECYCLED("?b")}`;
 
 export function createGraph(sdk: HostSdk): Graph {
   const rows = async (text: string) => ((await sdk.query(text)) ?? []) as unknown[][];
@@ -25,17 +27,21 @@ export function createGraph(sdk: HostSdk): Graph {
       const found = await rows(
         `[:find ?i ?ty :where [?p :block/title ${str(title)}] [?p :db/ident ?i] [?p :logseq.property/type ?ty] (not [?p :logseq.property/deleted-at _])]`,
       );
-      return found.map(([ident, type]): PropertyInfo => ({
-        ident: keyword(String(ident)),
-        type: String(type).replace(/^:/, ""),
-      }));
+      return found.map(
+        ([ident, type]): PropertyInfo => ({
+          ident: keyword(String(ident)),
+          type: String(type).replace(/^:/, ""),
+        }),
+      );
     },
     async tagCount(title) {
       const found = await rows(`[:find (count ?t) :where [?t :block/title ${str(title)}] ${IS_TAG}]`);
       return Number(found[0]?.[0] ?? 0);
     },
     async nodes(tag) {
-      return (await rows(`[:find ?u :where ${tagged(tag)} [?b :block/uuid ?u]]`)).map(([uuid]) => String(uuid));
+      return (await rows(`[:find ?u :where ${tagged(tag)} [?b :block/uuid ?u]]`)).map(([uuid]) =>
+        String(uuid),
+      );
     },
     async values(tag, ident) {
       const found = await rows(

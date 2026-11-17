@@ -28,8 +28,18 @@ describe("round", () => {
 
 describe("diffValues", () => {
   it("returns only the changes", () => {
-    const current = new Map([["a", 1], ["b", 2], ["c", 3]]);
-    const desired = new Map<string, number | null>([["a", 1], ["b", 5], ["c", null], ["d", 4], ["e", null]]);
+    const current = new Map([
+      ["a", 1],
+      ["b", 2],
+      ["c", 3],
+    ]);
+    const desired = new Map<string, number | null>([
+      ["a", 1],
+      ["b", 5],
+      ["c", null],
+      ["d", 4],
+      ["e", null],
+    ]);
     expect(diffValues(current, desired)).toEqual([
       { uuid: "b", value: 5 },
       { uuid: "c", value: null },

@@ -74,7 +74,9 @@ async function runRule(rule: Rule, port: GraphPort): Promise<number> {
   await tag(port, rule.tag);
   const target = await property(port, rule.target, "number");
   const writes =
-    rule.kind === "formula" ? await formulaWrites(rule, port, target) : await rollupWrites(rule, port, target);
+    rule.kind === "formula"
+      ? await formulaWrites(rule, port, target)
+      : await rollupWrites(rule, port, target);
   for (const { uuid, value } of writes) await port.write(uuid, target, value);
   return writes.length;
 }

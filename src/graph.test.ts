@@ -24,7 +24,15 @@ function sdk(answers: Array<[RegExp, unknown[]]>) {
 
 describe("createGraph", () => {
   it("normalises property idents and types whatever form the host returns", async () => {
-    const { port } = sdk([[/:logseq.property\/type/, [["user.property/Amount-x", "number"], [":user.property/Amount-y", ":node"]]]]);
+    const { port } = sdk([
+      [
+        /:logseq.property\/type/,
+        [
+          ["user.property/Amount-x", "number"],
+          [":user.property/Amount-y", ":node"],
+        ],
+      ],
+    ]);
     expect(await port.properties("Amount")).toEqual([
       { ident: ":user.property/Amount-x", type: "number" },
       { ident: ":user.property/Amount-y", type: "node" },
@@ -39,7 +47,15 @@ describe("createGraph", () => {
   });
 
   it("reads number values through the value entity", async () => {
-    const { port, queries } = sdk([[/:logseq.property\/value/, [["u1", 2.5], ["u2", "x"]]]]);
+    const { port, queries } = sdk([
+      [
+        /:logseq.property\/value/,
+        [
+          ["u1", 2.5],
+          ["u2", "x"],
+        ],
+      ],
+    ]);
     expect(await port.values("Purchase", ":user.property/Total-x")).toEqual([["u1", 2.5]]);
     expect(queries[0]).toContain("[?b :user.property/Total-x ?pv] [?pv :logseq.property/value ?v]");
   });
@@ -60,7 +76,15 @@ describe("createGraph", () => {
   });
 
   it("returns rule lines in page order", async () => {
-    const { port, queries } = sdk([[/:block\/order/, [["second", "a1"], ["first", "a0"]]]]);
+    const { port, queries } = sdk([
+      [
+        /:block\/order/,
+        [
+          ["second", "a1"],
+          ["first", "a0"],
+        ],
+      ],
+    ]);
     expect(await port.ruleLines()).toEqual(["first", "second"]);
     expect(queries[0]).toContain(JSON.stringify(RULES_PAGE));
   });
