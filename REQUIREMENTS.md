@@ -1,0 +1,33 @@
+# Computed Properties: requirements
+
+## Goal
+
+Keep number properties up to date from rules, so totals need no query code.
+
+## Rules
+
+Rules live on the page `Plugin settings: Computed properties`, one rule per top-level block. Blocks that start with `//` and empty blocks are ignored. Tags and properties are named by their titles.
+
+| Kind | Form | Example |
+|---|---|---|
+| Formula | `Tag.Target = expression` | `Purchase.Total = Quantity * Unit price` |
+| Rollup | `Tag.Target = fn(Source tag.Property via Link property)` | `Account.Balance = sum(Transaction.Amount via Account)` |
+| Count | `Tag.Target = count(Source tag via Link property)` | `Account.Transaction count = count(Transaction via Account)` |
+
+- Expressions: numbers, property names, `+ - * /`, parentheses, unary minus. A name with an operator character goes in square brackets: `[Net-price]`.
+- Rollup functions: `sum`, `count`, `avg`, `min`, `max`.
+- `via` names a node property on the source nodes that points at the target node.
+
+## Behaviour
+
+1. Results are stored in the target property, which must already exist with type Number.
+2. A formula result is removed when an input is missing or the divisor is zero.
+3. A rollup target with no source nodes gets 0 for `sum` and `count`, and no value for `avg`, `min`, `max`.
+4. Only changed values are written.
+5. Rules are recalculated when the graph changes, when the graph opens, and on the command `Computed properties: recalculate`.
+6. A rule that cannot be resolved (unknown tag or property, wrong type, self reference) is skipped and reported; other rules still run.
+7. Nodes in the recycle bin are not counted.
+
+## Non-goals for 0.1.0
+
+Grouped reports, tag inheritance, running balance, non-number results, file graphs.
