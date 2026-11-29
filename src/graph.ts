@@ -12,7 +12,11 @@ export interface HostSdk {
   createJournal(localNoon: string): Promise<unknown>;
 }
 
-export type Graph = GraphPort & { ruleLines(): Promise<string[]> };
+export type Graph = GraphPort & {
+  ruleLines(): Promise<string[]>;
+  /** Property title and block text for every block on a property's page that starts with =. */
+  propertyFormulas(): Promise<Array<[string, string]>>;
+};
 
 const str = (text: string) => JSON.stringify(text);
 const keyword = (text: string) => (text.startsWith(":") ? text : `:${text}`);
@@ -22,6 +26,10 @@ const IS_TAG =
   "[?t :block/tags ?tt] [?tt :db/ident :logseq.class/Tag] (not [?t :logseq.property/deleted-at _])";
 const tagged = (tag: string) =>
   `[?t :block/title ${str(tag)}] ${IS_TAG} [?b :block/tags ?t] ${NOT_RECYCLED("?b")}`;
+
+/** Clauses about ?b, limited to a tag when one is given. Recycled nodes are left out either way. */
+const scoped = (tag: string | null, clauses: string) =>
+  tag === null ? `${clauses} ${NOT_RECYCLED("?b")}` : `${tagged(tag)} ${clauses}`;
 
 /** Checkbox and DateTime values sit on the node itself. Every other type points at an entity. */
 const SCALAR_TYPES = ["checkbox", "datetime"];
@@ -81,7 +89,7 @@ export function createGraph(sdk: HostSdk): Graph {
       );
     },
     async values(tag, property) {
-      const base = `${tagged(tag)} [?b :block/uuid ?u] [?b ${keyword(property.ident)} ?raw]`;
+      const base = scoped(tag, `[?b ${keyword(property.ident)} ?raw] [?b :block/uuid ?u]`);
       const found = SCALAR_TYPES.includes(property.type)
         ? await rows(`[:find ?u ?raw :where ${base}]`)
         : await rows(
@@ -107,6 +115,16 @@ export function createGraph(sdk: HostSdk): Graph {
       if (value === null || (Array.isArray(value) && value.length === 0)) return;
       const stored = property.type === "date" ? await journalId(value) : isDate(value) ? value.ms : value;
       await sdk.setProperty(uuid, property.ident, stored);
+    },
+    async propertyFormulas() {
+      const found = await rows(
+        `[:find ?name ?title ?order :where [?p :logseq.property/type _] [?p :block/title ?name] (not [?p :logseq.property/deleted-at _]) [?b :block/page ?p] [?b :block/title ?title] [?b :block/order ?order] (not [?b :logseq.property/deleted-at _]) (not [?b :block/closed-value-property _])]`,
+      );
+      return found
+        .map(([name, title, order]) => [String(name), String(title).trim(), String(order)])
+        .filter(([, title]) => title.startsWith("="))
+        .sort((a, b) => (a[0] + a[2] < b[0] + b[2] ? -1 : 1))
+        .map(([name, title]): [string, string] => [name, title]);
     },
     async ruleLines() {
       const found = await rows(

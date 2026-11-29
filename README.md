@@ -20,6 +20,23 @@ Account.Transaction count = count(Transaction via Account)
 
 The left side is `Tag.Property`: the rule applies to every node with that tag. Tags and properties are named by their titles. A block that starts with `//` is ignored.
 
+## Keep the formula on the property
+
+A formula can sit on the property it computes instead of on the rules page.
+
+1. Click the property name on any node, then **Go to this property**.
+2. On the property's page, add a block that starts with `=`.
+
+```
+= Quantity * Unit price
+= count(Transaction via Account)
+```
+
+- The formula applies to every node that has one of its input properties, whatever the node's tag. A node that has a result but no input loses the result.
+- A rollup written this way gives a result only to nodes that something links to. On the rules page, every node of the tag gets one (a sum of nothing is 0).
+- A property takes one formula. A second `=` block is reported and nothing is computed for that property.
+- Use the rules page when two tags need different formulas for the same property. Do not give one property both a rule and a formula on its page.
+
 ## Formulas
 
 A formula reads other properties of the same node.

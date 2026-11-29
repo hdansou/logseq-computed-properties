@@ -144,4 +144,29 @@ describe("createGraph", () => {
     expect(await port.ruleLines()).toEqual(["first", "second"]);
     expect(queries[0]).toContain(JSON.stringify(RULES_PAGE));
   });
+
+  it("reads values of every node when no tag is given", async () => {
+    const { port, queries } = sdk([[/get-else/, [["u1", 9, 2.5, "", 0]]]]);
+    expect(await port.values(null, prop("number"))).toEqual([["u1", 2.5]]);
+    expect(queries[0]).not.toContain(":block/tags");
+    expect(queries[0]).toContain(":logseq.property/deleted-at");
+  });
+
+  it("lists the = blocks on property pages in page order", async () => {
+    const { port, queries } = sdk([
+      [
+        /:block\/page \?p/,
+        [
+          ["Total", "a note", "a0"],
+          ["Total", " = Quantity * Unit price", "a1"],
+          ["Balance", "=sum(T.Amount via Account)", "a0"],
+        ],
+      ],
+    ]);
+    expect(await port.propertyFormulas()).toEqual([
+      ["Balance", "=sum(T.Amount via Account)"],
+      ["Total", "= Quantity * Unit price"],
+    ]);
+    expect(queries[0]).toContain(":block/closed-value-property");
+  });
 });

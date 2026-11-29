@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type GraphPort, runRules } from "./engine";
-import { parseRules } from "./rules";
+import { parseRules, propertyRules } from "./rules";
 import { dateValue, type Value } from "./values";
 
 type Node = { uuid: string; tags: string[]; props: Record<string, Value>; links?: Record<string, string> };
@@ -21,12 +21,14 @@ function fakeGraph(nodes: Node[], properties: Record<string, string>) {
     },
     async values(tag, { ident }) {
       const name = ident.slice(3);
-      return nodes.filter((n) => n.tags.includes(tag) && name in n.props).map((n) => [n.uuid, n.props[name]]);
+      return nodes
+        .filter((n) => (tag === null || n.tags.includes(tag)) && name in n.props)
+        .map((n) => [n.uuid, n.props[name]]);
     },
     async links(tag, { ident }) {
       const name = ident.slice(3);
       return nodes
-        .filter((n) => n.tags.includes(tag) && n.links?.[name])
+        .filter((n) => (tag === null || n.tags.includes(tag)) && n.links?.[name])
         .map((n) => [n.uuid, n.links?.[name] as string]);
     },
     async write(uuid, { ident }, value) {
@@ -227,5 +229,59 @@ describe("typed results", () => {
       expect.stringMatching(/Account.*must have type/),
     ]);
     expect(writes).toEqual([]);
+  });
+});
+
+describe("formulas kept on a property", () => {
+  const properties = {
+    Quantity: "number",
+    "Unit price": "number",
+    Total: "number",
+    Amount: "number",
+    Account: "node",
+    Balance: "number",
+  };
+  const runOn = (entries: Array<[string, string]>, port: GraphPort) =>
+    runRules(propertyRules(entries).rules, port, NOW);
+
+  it("computes every node that has an input, whatever its tag, and clears the others", async () => {
+    const { port, writes } = fakeGraph(
+      [
+        { uuid: "a", tags: ["Purchase"], props: { Quantity: 3, "Unit price": 4.5 } },
+        { uuid: "b", tags: ["Other"], props: { Quantity: 2, "Unit price": 5, Total: 10 } },
+        { uuid: "c", tags: [], props: { Quantity: 2 } },
+        { uuid: "d", tags: [], props: { Total: 7 } },
+      ],
+      properties,
+    );
+    const [result] = await runOn([["Total", "= Quantity * Unit price"]], port);
+    expect(writes).toEqual([
+      ["a", ":p/Total", 13.5],
+      ["d", ":p/Total", null],
+    ]);
+    expect(result).toMatchObject({ text: "Total = Quantity * Unit price", error: null });
+  });
+
+  it("rejects a formula without an input property", async () => {
+    const { port } = fakeGraph([], properties);
+    const [result] = await runOn([["Total", "= 1 + 1"]], port);
+    expect(result.error).toBe("A formula on a property needs at least one input property");
+  });
+
+  it("rolls up onto the linked nodes and clears nodes nothing links to", async () => {
+    const { port, writes } = fakeGraph(
+      [
+        { uuid: "acc", tags: ["Account"], props: {} },
+        { uuid: "old", tags: ["Account"], props: { Balance: 5 } },
+        { uuid: "t1", tags: ["Transaction"], props: { Amount: 5 }, links: { Account: "acc" } },
+        { uuid: "t2", tags: ["Transaction"], props: { Amount: 5 }, links: { Account: "acc" } },
+      ],
+      properties,
+    );
+    await runOn([["Balance", "= sum(Transaction.Amount via Account)"]], port);
+    expect(writes).toEqual([
+      ["acc", ":p/Balance", 10],
+      ["old", ":p/Balance", null],
+    ]);
   });
 });

@@ -1,7 +1,7 @@
 import "@logseq/libs";
 import { type RuleResult, runRules } from "./engine";
 import { createGraph, RULES_PAGE } from "./graph";
-import { parseRules, type RuleError } from "./rules";
+import { parseRules, propertyRules, type RuleError } from "./rules";
 import { createRunner } from "./runner";
 import { hostSdk } from "./sdk";
 
@@ -9,6 +9,7 @@ const EXAMPLE_RULES = [
   "// One rule per block: Tag.Property = formula. Lines that start with // are ignored.",
   "// Purchase.Total = Quantity * Unit price",
   "// Account.Balance = sum(Transaction.Amount via Account)",
+  "// A formula can also sit on the property itself: open the property's page and add a block such as = Quantity * Unit price",
 ];
 
 type Outcome = { written: number; problems: string[] };
@@ -19,9 +20,14 @@ async function main() {
   let lastProblems = "";
 
   async function recalculate(): Promise<Outcome> {
-    const { rules, errors } = parseRules(await graph.ruleLines());
-    const results = await runRules(rules, graph);
-    const failed = [...errors, ...results.filter((r) => r.error !== null)] as Array<RuleError | RuleResult>;
+    const page = parseRules(await graph.ruleLines());
+    const onProperties = propertyRules(await graph.propertyFormulas());
+    const results = await runRules([...page.rules, ...onProperties.rules], graph);
+    const failed = [
+      ...page.errors,
+      ...onProperties.errors,
+      ...results.filter((r) => r.error !== null),
+    ] as Array<RuleError | RuleResult>;
     return {
       written: results.reduce((total, r) => total + r.written, 0),
       problems: failed.map((f) => `${f.text}: ${"message" in f ? f.message : f.error}`),

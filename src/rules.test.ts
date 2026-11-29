@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseRule, parseRules } from "./rules";
+import { parseRule, parseRules, propertyRules } from "./rules";
 
 describe("parseRule", () => {
   it("reads a formula", () => {
@@ -51,5 +51,31 @@ describe("parseRules", () => {
     ]);
     expect(rules).toHaveLength(1);
     expect(errors).toEqual([{ text: "nonsense", message: expect.any(String) }]);
+  });
+});
+
+describe("propertyRules", () => {
+  it("reads the block that starts with = on a property page", () => {
+    const { rules, errors } = propertyRules([
+      ["Total", "= Quantity * Unit price"],
+      ["Total", "a note"],
+      ["Balance", "=sum(Transaction.Amount via Account)"],
+    ]);
+    expect(errors).toEqual([]);
+    expect(rules).toMatchObject([
+      { kind: "formula", tag: null, target: "Total", text: "Total = Quantity * Unit price" },
+      { kind: "rollup", tag: null, target: "Balance", sourceTag: "Transaction" },
+    ]);
+  });
+  it("reports a second formula and a formula that does not parse", () => {
+    const { rules, errors } = propertyRules([
+      ["Total", "= Quantity"],
+      ["Total", "= Quantity * 2"],
+      ["Bad", "= ("],
+      ["Self", "= Self + 1"],
+    ]);
+    expect(rules).toEqual([]);
+    expect(errors.map((e) => e.text)).toEqual(["Total", "Bad = (", "Self = Self + 1"]);
+    expect(errors[0].message).toBe("More than one block starts with = on this property's page");
   });
 });

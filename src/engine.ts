@@ -11,8 +11,8 @@ export interface GraphPort {
   properties(title: string): Promise<PropertyInfo[]>;
   tagCount(title: string): Promise<number>;
   nodes(tag: string): Promise<string[]>;
-  /** One entry per node that has the property. A many-valued property gives a list. */
-  values(tag: string, property: PropertyInfo): Promise<Array<[string, Value]>>;
+  /** One entry per node that has the property. A many-valued property gives a list. A null tag means nodes of any tag. */
+  values(tag: string | null, property: PropertyInfo): Promise<Array<[string, Value]>>;
   links(tag: string, property: PropertyInfo): Promise<Array<[string, string]>>;
   write(uuid: string, property: PropertyInfo, value: Value): Promise<void>;
 }
@@ -80,13 +80,21 @@ async function formulaWrites(
   for (const name of rule.inputs) {
     inputs.set(name, new Map(await port.values(rule.tag, await property(port, name, READABLE))));
   }
+  const current = new Map(await port.values(rule.tag, target));
+  // A formula kept on the property has no tag: it covers every node that holds an input or a result.
+  if (rule.tag === null && inputs.size === 0)
+    throw new Error("A formula on a property needs at least one input property");
+  const nodes =
+    rule.tag === null
+      ? new Set([...inputs.values()].flatMap((byNode) => [...byNode.keys()]).concat([...current.keys()]))
+      : await port.nodes(rule.tag);
   const desired = new Map<string, Value>();
-  for (const uuid of await port.nodes(rule.tag)) {
+  for (const uuid of nodes) {
     const values: Record<string, Value> = {};
     for (const [name, byNode] of inputs) values[name] = byNode.get(uuid) ?? null;
     desired.set(uuid, fitTarget(evaluate(rule.expr, { values, now }), target, rule.target));
   }
-  return diffValues(new Map(await port.values(rule.tag, target)), desired);
+  return diffValues(current, desired);
 }
 
 async function rollupWrites(rule: RollupRule, port: GraphPort, target: PropertyInfo): Promise<Write[]> {
@@ -99,8 +107,13 @@ async function rollupWrites(rule: RollupRule, port: GraphPort, target: PropertyI
       ? null
       : new Map(await port.values(rule.sourceTag, await property(port, rule.sourceProperty, ["number"])));
 
-  const grouped = new Map<string, number[]>((await port.nodes(rule.tag)).map((uuid) => [uuid, []]));
+  const current = new Map(await port.values(rule.tag, target));
+  // With a tag, every node of the tag gets a result. Without one, only the nodes something links to.
+  const grouped = new Map<string, number[]>(
+    rule.tag === null ? [] : (await port.nodes(rule.tag)).map((uuid) => [uuid, []]),
+  );
   for (const [source, targetNode] of await port.links(rule.sourceTag, link)) {
+    if (rule.tag === null && !grouped.has(targetNode)) grouped.set(targetNode, []);
     const bucket = grouped.get(targetNode);
     if (!bucket) continue;
     const amount = amounts?.get(source);
@@ -109,11 +122,12 @@ async function rollupWrites(rule: RollupRule, port: GraphPort, target: PropertyI
   }
   const desired = new Map<string, Value>();
   for (const [uuid, values] of grouped) desired.set(uuid, aggregate(rule.fn, values));
-  return diffValues(new Map(await port.values(rule.tag, target)), desired);
+  for (const uuid of current.keys()) if (!desired.has(uuid)) desired.set(uuid, null);
+  return diffValues(current, desired);
 }
 
 async function runRule(rule: Rule, port: GraphPort, now: number): Promise<number> {
-  await tag(port, rule.tag);
+  if (rule.tag !== null) await tag(port, rule.tag);
   const target = await property(port, rule.target, WRITABLE);
   const writes =
     rule.kind === "formula"
