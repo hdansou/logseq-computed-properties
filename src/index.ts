@@ -15,11 +15,12 @@ const EXAMPLE_RULES = [
 type Outcome = { written: number; problems: string[] };
 
 async function main() {
-  if (!(await logseq.App.checkCurrentIsDbGraph())) return;
   const graph = createGraph(hostSdk);
   let lastProblems = "";
 
   async function recalculate(): Promise<Outcome> {
+    // Checked on every run: the app can switch between file and DB graphs after the plugin starts.
+    if (!(await logseq.App.checkCurrentIsDbGraph())) return { written: 0, problems: [] };
     const page = parseRules(await graph.ruleLines());
     const onProperties = propertyRules(await graph.propertyFormulas());
     const results = await runRules([...page.rules, ...onProperties.rules], graph);
@@ -91,6 +92,11 @@ async function main() {
   const offChanged = logseq.DB.onChanged(() => runner.trigger());
   // Leaving the rules page is when a half-typed rule is finished: run again so its problems are reported.
   logseq.App.onRouteChanged(() => runner.trigger());
+  logseq.App.onCurrentGraphChanged(() => {
+    lastProblems = "";
+    runner.resume();
+    runner.trigger();
+  });
   // Time-based formulas (today(), now(), relative()) need a run even when nothing was edited.
   const hourly = setInterval(() => runner.trigger(), 60 * 60 * 1000);
   logseq.beforeunload(async () => {
