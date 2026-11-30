@@ -7,7 +7,7 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
-    "types": ["@logseq/libs", "vite/client"],
+    "types": ["@logseq/libs", "vite/client", "node"],
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "noEmit": true
   },

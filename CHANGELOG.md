@@ -9,3 +9,4 @@
 - Recalculation on graph change, on navigation, hourly, and on command.
 - Formulas kept on the property: a block that starts with `=` on a property's page computes that property for nodes of any tag.
 - Fix: the plugin keeps working after the app switches to another graph.
+- Formula reference in `docs/functions.md`, generated from examples that the tests run.
