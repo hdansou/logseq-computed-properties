@@ -311,3 +311,12 @@ describe("the node name in a formula", () => {
     ]);
   });
 });
+
+describe("URL results", () => {
+  it("stores text in a URL property", async () => {
+    const { port, writes } = fakeGraph([{ uuid: "a", tags: ["Project"], props: {} }], { Folder: "url" });
+    const [result] = await run(['Project.Folder = "http://pc:8000/" + encode(name())'], port);
+    expect(result.error).toBeNull();
+    expect(writes).toEqual([["a", ":p/Folder", "http://pc:8000/Title%20a"]]);
+  });
+});

@@ -215,6 +215,16 @@ export const GROUPS: Group[] = [
         Name: '"ada lovelace"',
       }),
       e("trim", "trim(text)", "Removes spaces at both ends.", "trim(Name)", "Ada", { Name: '"  Ada "' }),
+      {
+        name: "encode",
+        signature: "encode(text)",
+        summary: "Makes text safe to put inside a web address: a space becomes `%20`.",
+        example: {
+          formula: '"http://mypc:8000/" + encode(name())',
+          result: "http://mypc:8000/Website%20redesign",
+          nodeName: "Website redesign",
+        },
+      },
       e(
         "length",
         "length(text) or length(list)",

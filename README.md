@@ -6,7 +6,7 @@ Status: 0.1.0, not released. The engine is verified in Logseq-DB 2.0.2; see `tas
 
 ## Write a rule
 
-1. Create the target property in Logseq with the type the result needs (Number, Text, Checkbox, Date or DateTime).
+1. Create the target property in Logseq with the type the result needs (Number, Text, URL, Checkbox, Date or DateTime).
 2. Run the command `Computed properties: open rules`. It opens the page `Plugin settings: Computed properties`.
 3. Add one rule per block.
 

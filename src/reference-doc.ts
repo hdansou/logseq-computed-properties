@@ -28,7 +28,7 @@ export function renderReference(): string {
     '- **Literals.** Numbers `12.5`, text `"in quotes"`, `true` and `false`.',
     "- **Missing values.** When an input is missing, the result is empty and the stored value is removed. `default()`, `empty()` and `if()` let you handle a missing input.",
     "- **Types.** A function given the wrong type of value reports an error for that formula; the other formulas still run.",
-    "- **Result type.** The result must fit the property that stores it: Number, Text, Checkbox (true/false), Date, DateTime, or a many-valued Text property for a list.",
+    "- **Result type.** The result must fit the property that stores it: Number, Text, URL, Checkbox (true/false), Date, DateTime, or a many-valued Text property for a list.",
     "",
     "## Operators",
     "",

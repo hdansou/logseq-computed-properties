@@ -2,7 +2,7 @@
 
 <!-- Generated from src/reference.ts by `bun run docs`. Do not edit by hand. -->
 
-A formula reads properties of the same node by their titles and combines them with operators and 38 functions. Every example on this page is run by the test suite. The examples assume the current time is Tuesday 17 November 2026, 09:00.
+A formula reads properties of the same node by their titles and combines them with operators and 39 functions. Every example on this page is run by the test suite. The examples assume the current time is Tuesday 17 November 2026, 09:00.
 
 ## Rules that apply everywhere
 
@@ -10,7 +10,7 @@ A formula reads properties of the same node by their titles and combines them wi
 - **Literals.** Numbers `12.5`, text `"in quotes"`, `true` and `false`.
 - **Missing values.** When an input is missing, the result is empty and the stored value is removed. `default()`, `empty()` and `if()` let you handle a missing input.
 - **Types.** A function given the wrong type of value reports an error for that formula; the other formulas still run.
-- **Result type.** The result must fit the property that stores it: Number, Text, Checkbox (true/false), Date, DateTime, or a many-valued Text property for a list.
+- **Result type.** The result must fit the property that stores it: Number, Text, URL, Checkbox (true/false), Date, DateTime, or a many-valued Text property for a list.
 
 ## Operators
 
@@ -60,6 +60,7 @@ A formula reads properties of the same node by their titles and combines them wi
 | `upper(text)` | Upper case. | `upper(Code)` | Code = ab-12 | `AB-12` |
 | `title(text)` | Capitalises the first letter of each word. | `title(Name)` | Name = ada lovelace | `Ada Lovelace` |
 | `trim(text)` | Removes spaces at both ends. | `trim(Name)` | Name =   Ada  | `Ada` |
+| `encode(text)` | Makes text safe to put inside a web address: a space becomes `%20`. | `"http://mypc:8000/" + encode(name())` | node name = Website redesign | `http://mypc:8000/Website%20redesign` |
 | `length(text) or length(list)` | The number of characters, or of items. | `length(Name)` | Name = Ada Lovelace | `12` |
 
 ## Date functions

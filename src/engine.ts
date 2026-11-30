@@ -31,7 +31,7 @@ const TYPE_LABELS: Record<string, string> = {
   node: "Node",
 };
 const READABLE = Object.keys(TYPE_LABELS);
-const WRITABLE = ["number", "default", "checkbox", "date", "datetime"];
+const WRITABLE = ["number", "default", "url", "checkbox", "date", "datetime"];
 
 async function property(port: GraphPort, title: string, types: string[]): Promise<PropertyInfo> {
   const found = await port.properties(title);
@@ -65,7 +65,7 @@ export function fitTarget(value: Value, target: PropertyInfo, title: string): Va
   }
   if (Array.isArray(value)) throw mismatch();
   if (target.type === "number" && typeof value === "number") return value;
-  if (target.type === "default" && typeof value === "string") return value;
+  if ((target.type === "default" || target.type === "url") && typeof value === "string") return value;
   if (target.type === "checkbox" && typeof value === "boolean") return value;
   if (target.type === "datetime" && isDate(value)) return value;
   if (target.type === "date" && isDate(value)) return startOfDay(value);

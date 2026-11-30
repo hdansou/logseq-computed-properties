@@ -95,6 +95,7 @@ export const FUNCTIONS: Record<string, FunctionSpec> = {
   title: fn(1, 1, ([value], _ctx, name) =>
     text(value, name).replace(/(^|\s)\S/g, (first) => first.toUpperCase()),
   ),
+  encode: fn(1, 1, ([value], _ctx, name) => encodeURIComponent(text(value, name))),
   trim: fn(1, 1, ([value], _ctx, name) => text(value, name).trim()),
   length: fn(1, 1, ([value], _ctx, name) => (Array.isArray(value) ? value.length : text(value, name).length)),
 
