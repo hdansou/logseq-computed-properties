@@ -9,6 +9,8 @@ export type Example = {
   inputs?: Record<string, string>;
   /** The result as text, the way a Text property would store it. Empty text means no result. */
   result: string;
+  /** The title of the node the example is computed for, when the formula uses name(). */
+  nodeName?: string;
 };
 export type Entry = { name: string; signature: string; summary: string; example: Example };
 export type Group = { title: string; intro?: string; entries: Entry[] };
@@ -21,9 +23,16 @@ export function runExample(example: Example): { inputs: Record<string, string>; 
   for (const [name, source] of Object.entries(example.inputs ?? {})) {
     values[name] = evaluate(parseExpression(source), { values: {}, now: EXAMPLE_NOW });
   }
-  const result = evaluate(parseExpression(example.formula), { values, now: EXAMPLE_NOW });
+  const result = evaluate(parseExpression(example.formula), {
+    values,
+    now: EXAMPLE_NOW,
+    name: example.nodeName,
+  });
   return {
-    inputs: Object.fromEntries(Object.entries(values).map(([name, value]) => [name, toText(value)])),
+    inputs: {
+      ...(example.nodeName ? { "node name": example.nodeName } : {}),
+      ...Object.fromEntries(Object.entries(values).map(([name, value]) => [name, toText(value)])),
+    },
     result: toText(result),
   };
 }
@@ -129,6 +138,17 @@ export const GROUPS: Group[] = [
       ),
       e("now", "now()", "The current date and time, to the minute.", "now()", "2026-11-17 09:00"),
       e("today", "today()", "The current date without a time.", "today()", "2026-11-17"),
+      {
+        name: "name",
+        signature: "name()",
+        summary: "The name of the node: the text of a block or the title of a page.",
+        example: {
+          formula: 'name() + " (" + Quantity + ")"',
+          inputs: { Quantity: "3" },
+          result: "Notebook (3)",
+          nodeName: "Notebook",
+        },
+      },
       e("max", "max(a, b, …) or max(list)", "The largest number.", "max(Estimate - Spent, 0)", "0", {
         Estimate: "5",
         Spent: "8",

@@ -159,6 +159,14 @@ export function referencedNames(expr: Expr): string[] {
   return [...names];
 }
 
+/** True when the formula calls the function anywhere. */
+export function callsFunction(expr: Expr, fn: string): boolean {
+  if (expr.type === "unary") return callsFunction(expr.operand, fn);
+  if (expr.type === "binary") return callsFunction(expr.left, fn) || callsFunction(expr.right, fn);
+  if (expr.type === "call") return expr.fn === fn || expr.args.some((arg) => callsFunction(arg, fn));
+  return false;
+}
+
 export type Env = Context & { values: Record<string, Value> };
 
 function arithmetic(op: BinaryOp, left: Exclude<Value, null>, right: Exclude<Value, null>): Value {

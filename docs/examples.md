@@ -12,6 +12,7 @@ Items are tagged `Item` and point at their order through a Node property `Order`
 |---|---|---|
 | Total (Number) | `= Quantity * Unit price` | 10 × 4.5 → 45 |
 | Size (Text) | `= if(Total > 30, "Large", "Small")` | Large |
+| Label (Text) | `= name() + " (" + Quantity + ")"` | Notebook (10) |
 | Order total (Number) | `= sum(Item.Total via Order)` | 45 + 39 + 25 → 109 |
 
 ## Milestones: dates and numbers

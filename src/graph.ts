@@ -103,6 +103,12 @@ export function createGraph(sdk: HostSdk): Graph {
       }
       return [...byNode].map(([uuid, values]): [string, Value] => [uuid, property.many ? values : values[0]]);
     },
+    async names(tag, property) {
+      const found = await rows(
+        `[:find ?u ?name :where ${scoped(tag, `${property ? `[?b ${keyword(property.ident)} _] ` : ""}[?b :block/uuid ?u] [?b :block/title ?name]`)}]`,
+      );
+      return found.map(([uuid, name]): [string, string] => [String(uuid), String(name)]);
+    },
     async links(tag, property) {
       const found = await rows(
         `[:find ?u ?lu :where ${tagged(tag)} [?b :block/uuid ?u] [?b ${keyword(property.ident)} ?l] [?l :block/uuid ?lu]]`,

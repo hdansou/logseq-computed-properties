@@ -2,7 +2,7 @@
 
 <!-- Generated from src/reference.ts by `bun run docs`. Do not edit by hand. -->
 
-A formula reads properties of the same node by their titles and combines them with operators and 37 functions. Every example on this page is run by the test suite. The examples assume the current time is Tuesday 17 November 2026, 09:00.
+A formula reads properties of the same node by their titles and combines them with operators and 38 functions. Every example on this page is run by the test suite. The examples assume the current time is Tuesday 17 November 2026, 09:00.
 
 ## Rules that apply everywhere
 
@@ -35,6 +35,7 @@ A formula reads properties of the same node by their titles and combines them wi
 | `empty(value)` | True when the value is missing, empty text or an empty list. | `empty(Notes)` | - | `true` |
 | `now()` | The current date and time, to the minute. | `now()` | - | `2026-11-17 09:00` |
 | `today()` | The current date without a time. | `today()` | - | `2026-11-17` |
+| `name()` | The name of the node: the text of a block or the title of a page. | `name() + " (" + Quantity + ")"` | node name = Notebook, Quantity = 3 | `Notebook (3)` |
 | `max(a, b, …) or max(list)` | The largest number. | `max(Estimate - Spent, 0)` | Estimate = 5, Spent = 8 | `0` |
 | `min(a, b, …) or min(list)` | The smallest number. | `min(Stock, 10)` | Stock = 25 | `10` |
 

@@ -13,7 +13,8 @@ import {
   valuesEqual,
 } from "./values";
 
-export type Context = { now: number };
+/** `name` is the title of the node the formula is computed for. */
+export type Context = { now: number; name?: string | null };
 
 /** A strict function gets evaluated arguments and is skipped (result: nothing) when any argument is missing. */
 type Strict = {
@@ -64,6 +65,7 @@ export const FUNCTIONS: Record<string, FunctionSpec> = {
   empty: { min: 1, max: 1, lazy: true },
   now: fn(0, 0, (_args, ctx) => dateValue(ctx.now, true)),
   today: fn(0, 0, (_args, ctx) => startOfDay(dateValue(ctx.now, true))),
+  name: fn(0, 0, (_args, ctx) => ctx.name ?? null),
   max: extreme(Math.max),
   min: extreme(Math.min),
 

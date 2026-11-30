@@ -13,5 +13,6 @@ Scope: REQUIREMENTS.md. Each task is done when its test passes and, for T6 onwar
 - [x] T8 Plugin loaded in the desktop app by the owner (dev install from this folder). Checked 2026-11-28 in a second instance of Logseq-DB on computed-lab with the plugin running: a rule edit recalculates within a second, problems are reported in one message. Not checked: the two commands from the palette
 - [x] T10 Formulas kept on the property (a block starting with `=` on the property's page). Checked 2026-11-28 in the app on computed-lab: typed on the Total page, totals followed; formula edit, input change, second `=` block reported, rollup on Transaction count restored a hand-changed value
 - [x] T9 README and CHANGELOG
+- [x] T11 `name()` in formulas. Checked 2026-11-29 in the app on computed-demo: `= name() + " (" + Quantity + ")"` on the Label property gave "Notebook (10)"; a name with a link keeps the stored `[[uuid]]` form
 
-Later (not in 0.1.0): rollups inside formulas, node (link) results, node name and created/updated as formula inputs, grouped report block, tag inheritance, running balance.
+Later (not in 0.1.0): rollups inside formulas, node (link) results, created/updated as formula inputs, linked page titles inside name(), grouped report block, tag inheritance, running balance.

@@ -90,6 +90,7 @@ Tag.Property = count(Source tag via Link property)
 
 - `now()` has minute precision. `relative()`, `today()` and `now()` are stored values: they are as fresh as the last recalculation.
 - A list result can only be stored in a many-valued Text property. Node results (links) are not supported.
+- `name()` gives the stored text of the node. A link inside the name appears as Logseq stores it (`[[` and an internal id `]]`), not as the linked page's title.
 - A tag that extends another tag does not inherit its rules.
 - Every change recalculates all rules. This is sized for personal graphs.
 - A rule cannot read its own target. Rules that feed each other in a loop are paused with a message.

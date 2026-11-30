@@ -169,4 +169,12 @@ describe("createGraph", () => {
     ]);
     expect(queries[0]).toContain(":block/closed-value-property");
   });
+
+  it("reads node names by tag or by property", async () => {
+    const { port, queries } = sdk([[/:block\/title \?name/, [["u1", "Notebook"]]]]);
+    expect(await port.names("Item", null)).toEqual([["u1", "Notebook"]]);
+    expect(await port.names(null, prop("number"))).toEqual([["u1", "Notebook"]]);
+    expect(queries[0]).toContain('"Item"');
+    expect(queries[1]).toContain(":user.property/P-x");
+  });
 });

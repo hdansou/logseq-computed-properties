@@ -25,6 +25,11 @@ function fakeGraph(nodes: Node[], properties: Record<string, string>) {
         .filter((n) => (tag === null || n.tags.includes(tag)) && name in n.props)
         .map((n) => [n.uuid, n.props[name]]);
     },
+    async names(tag, property) {
+      const has = (n: Node) =>
+        tag !== null ? n.tags.includes(tag) : property !== null && property.ident.slice(3) in n.props;
+      return nodes.filter(has).map((n) => [n.uuid, `Title ${n.uuid}`]);
+    },
     async links(tag, { ident }) {
       const name = ident.slice(3);
       return nodes
@@ -282,6 +287,27 @@ describe("formulas kept on a property", () => {
     expect(writes).toEqual([
       ["acc", ":p/Balance", 10],
       ["old", ":p/Balance", null],
+    ]);
+  });
+});
+
+describe("the node name in a formula", () => {
+  const properties = { Quantity: "number", Label: "default" };
+  const nodes = (): Node[] => [
+    { uuid: "a", tags: ["Purchase"], props: { Quantity: 3 } },
+    { uuid: "b", tags: [], props: { Quantity: 1 } },
+  ];
+  it("is read with name() in a tag rule", async () => {
+    const { port, writes } = fakeGraph(nodes(), properties);
+    await run(['Purchase.Label = name() + " x" + Quantity'], port);
+    expect(writes).toEqual([["a", ":p/Label", "Title a x3"]]);
+  });
+  it("is read with name() in a formula kept on the property", async () => {
+    const { port, writes } = fakeGraph(nodes(), properties);
+    await runRules(propertyRules([["Label", "= upper(name()) + Quantity"]]).rules, port, NOW);
+    expect(writes).toEqual([
+      ["a", ":p/Label", "TITLE A3"],
+      ["b", ":p/Label", "TITLE B1"],
     ]);
   });
 });

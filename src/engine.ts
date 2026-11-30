@@ -1,5 +1,5 @@
 import { aggregate, diffValues, type Write } from "./compute";
-import { evaluate } from "./expr";
+import { callsFunction, evaluate } from "./expr";
 import type { FormulaRule, RollupRule, Rule } from "./rules";
 import { isDate, startOfDay, toText, typeName, type Value } from "./values";
 
@@ -13,6 +13,8 @@ export interface GraphPort {
   nodes(tag: string): Promise<string[]>;
   /** One entry per node that has the property. A many-valued property gives a list. A null tag means nodes of any tag. */
   values(tag: string | null, property: PropertyInfo): Promise<Array<[string, Value]>>;
+  /** Node titles: of a tag's nodes, or (null tag) of the nodes that have the property. */
+  names(tag: string | null, property: PropertyInfo | null): Promise<Array<[string, string]>>;
   links(tag: string, property: PropertyInfo): Promise<Array<[string, string]>>;
   write(uuid: string, property: PropertyInfo, value: Value): Promise<void>;
 }
@@ -77,8 +79,17 @@ async function formulaWrites(
   now: number,
 ): Promise<Write[]> {
   const inputs = new Map<string, Map<string, Value>>();
+  const read: PropertyInfo[] = [target];
   for (const name of rule.inputs) {
-    inputs.set(name, new Map(await port.values(rule.tag, await property(port, name, READABLE))));
+    const info = await property(port, name, READABLE);
+    read.push(info);
+    inputs.set(name, new Map(await port.values(rule.tag, info)));
+  }
+  const names = new Map<string, string>();
+  if (callsFunction(rule.expr, "name")) {
+    const scopes = rule.tag === null ? read : [null];
+    for (const info of scopes)
+      for (const [uuid, title] of await port.names(rule.tag, info)) names.set(uuid, title);
   }
   const current = new Map(await port.values(rule.tag, target));
   // A formula kept on the property has no tag: it covers every node that holds an input or a result.
@@ -92,7 +103,10 @@ async function formulaWrites(
   for (const uuid of nodes) {
     const values: Record<string, Value> = {};
     for (const [name, byNode] of inputs) values[name] = byNode.get(uuid) ?? null;
-    desired.set(uuid, fitTarget(evaluate(rule.expr, { values, now }), target, rule.target));
+    desired.set(
+      uuid,
+      fitTarget(evaluate(rule.expr, { values, now, name: names.get(uuid) ?? null }), target, rule.target),
+    );
   }
   return diffValues(current, desired);
 }
