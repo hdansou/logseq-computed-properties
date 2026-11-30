@@ -39,7 +39,7 @@ A formula can sit on the property it computes instead of on the rules page.
 
 ## Formulas
 
-The full reference, with a tested example for every operator and function, is in [docs/functions.md](docs/functions.md).
+The full reference, with a tested example for every operator and function, is in [docs/functions.md](docs/functions.md). Worked examples that use every function are in [docs/examples.md](docs/examples.md).
 
 A formula reads other properties of the same node.
 
