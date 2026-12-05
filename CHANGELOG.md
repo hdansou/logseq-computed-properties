@@ -3,7 +3,7 @@
 ## 0.1.0 (unreleased)
 
 - Formula rules: `Tag.Property = formula`, computed per node and stored in the property.
-- Formula language: arithmetic, comparison, `&& || !`, text, dates, lists and 39 functions.
+- Formula language: arithmetic, comparison, `&& || !`, text, dates, lists and 53 functions.
 - Rollup rules: `sum`, `count`, `avg`, `min`, `max` over nodes that link to the target node.
 - Results stored in Number, Text, Checkbox, Date, DateTime and many-valued Text properties.
 - Recalculation on graph change, on navigation, hourly, and on command.
@@ -19,3 +19,5 @@
 - Fix: `&&` and `||` let a known side decide when the other is missing; `filter` drops items whose condition is empty.
 - A rule or formula with a problem shows the message under its block until it is fixed.
 - Fix: text length and splitting count visible characters; a result that is not a finite number is reported instead of stored; empty text and repeated list items are not stored.
+- More functions: `addmonths`, `monthsbetween`, `yearsbetween`, `weekday`, `week`, `hour`, `minute`, `number`, `slice`, `startswith`, `endswith`, `pow`, `sqrt`, `ifs`; `sum` and `avg` also take several values.
+- Fix: `date("2026-09-06")` is accepted in time zones where that day has no midnight.

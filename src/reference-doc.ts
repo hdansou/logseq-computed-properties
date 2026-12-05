@@ -61,6 +61,8 @@ export function renderReference(): string {
     "",
     "`Order` must be a Node property on the source nodes, and the result property must be a Number.",
     "",
+    "To roll up only some of the nodes, compute the filtered value on the source first: give `Item` a property `Paid total` with the formula `= if(default(Paid, false), Total, 0)`, then use `sum(Item.Paid total via Order)`.",
+    "",
   );
   return lines.join("\n");
 }

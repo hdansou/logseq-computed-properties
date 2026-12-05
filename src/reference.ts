@@ -82,7 +82,7 @@ export const OPERATORS: Entry[] = [
   e(
     "date - date",
     "date - date",
-    "The number of days between two dates: whole calendar days, unless both sides have a time, then elapsed time (1.5 for 36 hours).",
+    "The number of days between two dates: whole calendar days, unless both sides have a time, then elapsed time (1.5 for 36 hours; multiply by 24 for hours).",
     "Deadline - today()",
     "37",
     {
@@ -134,6 +134,14 @@ export const GROUPS: Group[] = [
         'if(Amount < 0, "Expense", "Income")',
         "Expense",
         { Amount: "-18.9" },
+      ),
+      e(
+        "ifs",
+        "ifs(condition, value, …, else)",
+        "Gives the value after the first condition that is true, or the last value when none is. Any number of condition, value pairs.",
+        'ifs(Score >= 90, "A", Score >= 75, "B", "C")',
+        "B",
+        { Score: "80" },
       ),
       e(
         "default",
@@ -194,6 +202,29 @@ export const GROUPS: Group[] = [
         "$4.50",
         { Price: "4.5" },
       ),
+      e(
+        "pow",
+        "pow(number, power)",
+        "The number raised to a power.",
+        "round(Capital * pow(1 + Rate, Years), 2)",
+        "1157.63",
+        {
+          Capital: "1000",
+          Rate: "0.05",
+          Years: "3",
+        },
+      ),
+      e("sqrt", "sqrt(number)", "The square root. A negative number is an error.", "sqrt(Area)", "12", {
+        Area: "144",
+      }),
+      e(
+        "number",
+        "number(text)",
+        "Reads text such as `12.5` or `-3` as a number. Text that is not a plain number is an error.",
+        "number(Code) + 1",
+        "205",
+        { Code: '"204"' },
+      ),
     ],
   },
   {
@@ -206,6 +237,32 @@ export const GROUPS: Group[] = [
         'contains(Email, "@example.org")',
         "true",
         { Email: '"ada@example.org"' },
+      ),
+      e(
+        "slice",
+        "slice(text, start, end) or slice(list, start, end)",
+        "The part from position `start` up to, not including, `end`. Positions start at 0; a negative one counts from the end. Without `end`, to the end.",
+        "upper(slice(Name, 0, 3))",
+        "ADA",
+        { Name: '"Ada Lovelace"' },
+      ),
+      e(
+        "startswith",
+        "startswith(text, part)",
+        "True when the text starts with the part.",
+        'startswith(Code, "INV")',
+        "true",
+        { Code: '"INV-204"' },
+      ),
+      e(
+        "endswith",
+        "endswith(text, part)",
+        "True when the text ends with the part.",
+        'endswith(File, ".pdf")',
+        "true",
+        {
+          File: '"report.pdf"',
+        },
       ),
       e(
         "replace",
@@ -290,6 +347,52 @@ export const GROUPS: Group[] = [
       e("day", "day(date)", "The day of the month.", "day(Deadline)", "24", {
         Deadline: 'date("2026-12-24")',
       }),
+      e("hour", "hour(date)", "The hour, 0 to 23.", "hour(Starts)", "14", {
+        Starts: 'date("2026-11-20 14:30")',
+      }),
+      e("minute", "minute(date)", "The minute, 0 to 59.", "minute(Starts)", "30", {
+        Starts: 'date("2026-11-20 14:30")',
+      }),
+      e(
+        "weekday",
+        "weekday(date)",
+        "The day of the week as a number: 1 for Monday to 7 for Sunday.",
+        "weekday(Deadline) > 5",
+        "false",
+        { Deadline: 'date("2026-12-24")' },
+      ),
+      e(
+        "week",
+        "week(date)",
+        "The ISO week number, 1 to 53: weeks start on Monday and week 1 holds the first Thursday of the year.",
+        '"W" + week(Deadline)',
+        "W52",
+        { Deadline: 'date("2026-12-24")' },
+      ),
+      e(
+        "addmonths",
+        "addmonths(date, months)",
+        "Moves a date by whole months; a negative number goes back, 12 is a year. A day the new month lacks becomes its last day.",
+        "addmonths(Started, 1)",
+        "2026-02-28",
+        { Started: 'date("2026-01-31")' },
+      ),
+      e(
+        "monthsbetween",
+        "monthsbetween(from, to)",
+        "The completed months from the first date to the second; negative when the second is earlier.",
+        "monthsbetween(Started, today())",
+        "9",
+        { Started: 'date("2026-01-31")' },
+      ),
+      e(
+        "yearsbetween",
+        "yearsbetween(from, to)",
+        "The completed years from the first date to the second, as for an age.",
+        "yearsbetween(Born, today())",
+        "210",
+        { Born: 'date("1815-12-10")' },
+      ),
     ],
   },
   {
@@ -346,12 +449,19 @@ export const GROUPS: Group[] = [
       e("last", "last(list)", "The last item.", 'last(split(Email, "@"))', "example.org", {
         Email: '"ada@example.org"',
       }),
-      e("sum", "sum(list)", "Adds the numbers of a list.", "sum(map(Lines, length(value)))", "8", {
+      e("sum", "sum(a, b, …) or sum(list)", "Adds the numbers.", "sum(map(Lines, length(value)))", "8", {
         Lines: 'split("ink,paper", ",")',
       }),
-      e("avg", "avg(list)", "The average of the numbers of a list.", "avg(map(Lines, length(value)))", "4", {
-        Lines: 'split("ink,paper", ",")',
-      }),
+      e(
+        "avg",
+        "avg(a, b, …) or avg(list)",
+        "The average of the numbers.",
+        "avg(map(Lines, length(value)))",
+        "4",
+        {
+          Lines: 'split("ink,paper", ",")',
+        },
+      ),
     ],
   },
 ];

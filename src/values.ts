@@ -114,8 +114,9 @@ export function parseDate(text: string): DateValue | null {
     date.getMinutes(),
     date.getSeconds(),
   ];
-  // A date that does not exist (30 February) rolls over; refuse it instead.
-  if (got.some((part, i) => part !== wanted[i])) return null;
+  // A date that does not exist (30 February) rolls over; refuse it instead. Without a time only the day
+  // is checked: where the clock change removes midnight, the day starts at 01:00.
+  if (got.slice(0, h === undefined ? 3 : 6).some((part, i) => part !== wanted[i])) return null;
   return dateValue(date.getTime(), h !== undefined);
 }
 
@@ -139,6 +140,36 @@ export function addDays(value: DateValue, days: number): DateValue {
       )
     : new Date(d.getFullYear(), d.getMonth(), d.getDate() + whole);
   return dateValue(shifted.getTime() + (days - whole) * 86400000, value.hasTime || days !== whole);
+}
+
+/** Moves a date by whole months. A day the new month lacks becomes its last day: 31 January + 1 is 28 February. */
+export function addMonths(value: DateValue, months: number): DateValue {
+  const d = new Date(value.ms);
+  const first = new Date(d.getFullYear(), d.getMonth() + months, 1);
+  const lastDay = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  const moved = new Date(
+    first.getFullYear(),
+    first.getMonth(),
+    Math.min(d.getDate(), lastDay),
+    ...(value.hasTime ? [d.getHours(), d.getMinutes(), d.getSeconds()] : []),
+  );
+  return dateValue(moved.getTime(), value.hasTime);
+}
+
+/** Completed months from one date to a later one; negative when the second date is earlier. */
+export function monthsBetween(from: DateValue, to: DateValue): number {
+  const [a, b] = [new Date(from.ms), new Date(to.ms)];
+  const months = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth();
+  const overshoot = Math.sign(compareDates(addMonths(from, months), to));
+  return overshoot === Math.sign(months) ? months - overshoot : months;
+}
+
+/** ISO week number: weeks start on Monday and week 1 holds the first Thursday of the year. */
+export function isoWeek(value: DateValue): number {
+  const d = new Date(value.ms);
+  const thursday = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + 3 - ((d.getDay() + 6) % 7));
+  const yearStart = Date.UTC(new Date(thursday).getUTCFullYear(), 0, 1);
+  return Math.floor((thursday - yearStart) / 86400000 / 7) + 1;
 }
 
 const dayNumber = (value: DateValue) => {

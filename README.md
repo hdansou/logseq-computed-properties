@@ -39,7 +39,7 @@ A formula can sit on the property it computes instead of on the rules page.
 
 ## Formulas
 
-The full reference, with a tested example for every operator and function, is in [docs/functions.md](docs/functions.md). Worked examples that use every function are in [docs/examples.md](docs/examples.md).
+The full reference, with a tested example for every operator and function, is in [docs/functions.md](docs/functions.md). Worked examples are in [docs/examples.md](docs/examples.md).
 
 A formula reads other properties of the same node.
 
@@ -80,6 +80,8 @@ Tag.Property = count(Source tag via Link property)
 ```
 
 `fn` is `sum`, `avg`, `min`, `max` or `count`. `Link property` is a Node property on the source nodes that points at the target node. The target property must be a Number.
+
+To roll up only some of the nodes, compute the filtered value on the source first: give `Item` a property `Paid total` with the formula `= if(default(Paid, false), Total, 0)`, then roll up `Paid total`.
 
 ## When a rule has a problem
 

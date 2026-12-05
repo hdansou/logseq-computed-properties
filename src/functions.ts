@@ -1,10 +1,13 @@
 import {
+  addMonths,
   clean,
   compareDates,
   type DateValue,
   dateValue,
   formatDate,
   isDate,
+  isoWeek,
+  monthsBetween,
   parseDate,
   relativeDate,
   roundTo,
@@ -43,6 +46,16 @@ const digitCount = (value: Value, fn: string, min: number) => {
     throw new Error(`${fn} digits must be a whole number from ${min} to 15`);
   return digits;
 };
+const whole = (value: Value, fn: string, what: string) => {
+  const n = num(value, fn);
+  if (!Number.isInteger(n)) throw new Error(`${fn} ${what} must be a whole number`);
+  return n;
+};
+/** A power or root without a real, finite answer is an error, not a stored NaN. */
+const finite = (result: number, fn: string, args: Value[]) => {
+  if (!Number.isFinite(result)) throw new Error(`${fn} has no result for ${args.map(toText).join(" and ")}`);
+  return result;
+};
 const SEGMENTER = new Intl.Segmenter();
 /** Visible characters: an emoji with a skin tone is one. */
 const characters = (value: string) => [...SEGMENTER.segment(value)].map((part) => part.segment);
@@ -69,25 +82,28 @@ export function compare(a: Value, b: Value): number {
 }
 
 const fn = (min: number, max: number, run: Strict["run"]): Strict => ({ min, max, run });
-const extreme = (pick: (...values: number[]) => number) =>
+/** A function over several numbers, written as f(a, b, …) or f(list). No numbers gives `none`. */
+const over = (combine: (values: number[]) => number, none: number | null = null) =>
   fn(1, Number.POSITIVE_INFINITY, (args, _ctx, name) => {
     const values =
       args.length === 1 && Array.isArray(args[0]) ? numbers(args[0], name) : args.map((v) => num(v, name));
-    return values.length === 0 ? null : pick(...values);
+    return values.length === 0 ? none : combine(values);
   });
+const total = (values: number[]) => values.reduce((sum, v) => sum + v, 0);
 const datePart = (part: (d: Date) => number) =>
   fn(1, 1, ([d], _ctx, name) => part(new Date(date(d, name).ms)));
 
 export const FUNCTIONS: Record<string, FunctionSpec> = {
   // global
   if: { min: 3, max: 3, lazy: true },
+  ifs: { min: 3, max: Number.POSITIVE_INFINITY, lazy: true },
   default: { min: 2, max: 2, lazy: true },
   empty: { min: 1, max: 1, lazy: true },
   now: fn(0, 0, (_args, ctx) => dateValue(ctx.now, true)),
   today: fn(0, 0, (_args, ctx) => startOfDay(dateValue(ctx.now, true))),
   name: fn(0, 0, (_args, ctx) => ctx.name ?? null),
-  max: extreme(Math.max),
-  min: extreme(Math.min),
+  max: over((values) => Math.max(...values)),
+  min: over((values) => Math.min(...values)),
 
   // number
   round: fn(1, 2, ([value, digits], _ctx, name) =>
@@ -99,6 +115,17 @@ export const FUNCTIONS: Record<string, FunctionSpec> = {
   tofixed: fn(2, 2, ([value, digits], _ctx, name) =>
     roundTo(num(value, name), digitCount(digits, name, 0)).toFixed(digitCount(digits, name, 0)),
   ),
+  pow: fn(2, 2, ([base, exponent], _ctx, name) =>
+    finite(num(base, name) ** num(exponent, name), name, [base, exponent]),
+  ),
+  sqrt: fn(1, 1, ([value], _ctx, name) => finite(Math.sqrt(num(value, name)), name, [value])),
+  number: fn(1, 1, ([value], _ctx, name) => {
+    if (typeof value === "number") return value;
+    const source = text(value, name).trim();
+    if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(source))
+      throw new Error(`${name} expects text like 12.5, got "${source}"`);
+    return Number(source);
+  }),
 
   // text
   contains: fn(2, 2, ([haystack, needle], _ctx, name) =>
@@ -112,6 +139,19 @@ export const FUNCTIONS: Record<string, FunctionSpec> = {
   split: fn(2, 2, ([value, separator], _ctx, name) =>
     separator === "" ? characters(text(value, name)) : text(value, name).split(text(separator, name)),
   ),
+  slice: fn(2, 3, ([value, start, end], _ctx, name) => {
+    const range = [
+      whole(start, name, "position"),
+      end === undefined ? undefined : whole(end, name, "position"),
+    ];
+    if (Array.isArray(value)) return value.slice(...range);
+    if (typeof value !== "string") throw new Error(`${name} expects text or a list, got ${typeName(value)}`);
+    return characters(value)
+      .slice(...range)
+      .join("");
+  }),
+  startswith: fn(2, 2, ([value, part], _ctx, name) => text(value, name).startsWith(text(part, name))),
+  endswith: fn(2, 2, ([value, part], _ctx, name) => text(value, name).endsWith(text(part, name))),
   lower: fn(1, 1, ([value], _ctx, name) => text(value, name).toLowerCase()),
   upper: fn(1, 1, ([value], _ctx, name) => text(value, name).toUpperCase()),
   title: fn(1, 1, ([value], _ctx, name) =>
@@ -136,6 +176,17 @@ export const FUNCTIONS: Record<string, FunctionSpec> = {
   year: datePart((d) => d.getFullYear()),
   month: datePart((d) => d.getMonth() + 1),
   day: datePart((d) => d.getDate()),
+  hour: datePart((d) => d.getHours()),
+  minute: datePart((d) => d.getMinutes()),
+  weekday: datePart((d) => ((d.getDay() + 6) % 7) + 1),
+  week: fn(1, 1, ([value], _ctx, name) => isoWeek(date(value, name))),
+  addmonths: fn(2, 2, ([value, months], _ctx, name) =>
+    addMonths(date(value, name), whole(months, name, "months")),
+  ),
+  monthsbetween: fn(2, 2, ([from, to], _ctx, name) => monthsBetween(date(from, name), date(to, name))),
+  yearsbetween: fn(2, 2, ([from, to], _ctx, name) =>
+    Math.trunc(monthsBetween(date(from, name), date(to, name)) / 12),
+  ),
 
   // list
   filter: { min: 2, max: 2, lazy: true },
@@ -150,9 +201,6 @@ export const FUNCTIONS: Record<string, FunctionSpec> = {
   ),
   first: fn(1, 1, ([value], _ctx, name) => list(value, name)[0] ?? null),
   last: fn(1, 1, ([value], _ctx, name) => list(value, name).at(-1) ?? null),
-  sum: fn(1, 1, ([value], _ctx, name) => numbers(value, name).reduce((total, v) => total + v, 0)),
-  avg: fn(1, 1, ([value], _ctx, name) => {
-    const values = numbers(value, name);
-    return values.length === 0 ? null : values.reduce((total, v) => total + v, 0) / values.length;
-  }),
+  sum: over(total, 0),
+  avg: over((values) => total(values) / values.length),
 };

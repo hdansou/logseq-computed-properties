@@ -108,6 +108,8 @@ export function parseExpression(text: string): Expr {
       while (peekOp() === "," && ++pos);
     }
     take(")");
+    if (fn === "ifs" && (args.length < 3 || args.length % 2 === 0))
+      throw new Error("ifs expects condition, value pairs and then a last value for every other case");
     if (args.length < spec.min || args.length > spec.max) {
       const wanted =
         spec.min === spec.max
@@ -285,6 +287,14 @@ function callFunction(fn: string, args: Expr[], env: Env): Value {
   if (fn === "if") {
     const condition = compute(args[0], env);
     return condition === null ? null : compute(args[truthy(condition, "if") ? 1 : 2], env);
+  }
+  if (fn === "ifs") {
+    for (let i = 0; i + 1 < args.length; i += 2) {
+      const condition = compute(args[i], env);
+      if (condition === null) return null;
+      if (truthy(condition, "ifs")) return compute(args[i + 1], env);
+    }
+    return compute(args[args.length - 1], env);
   }
   if (fn === "empty") {
     const value = compute(args[0], env);
