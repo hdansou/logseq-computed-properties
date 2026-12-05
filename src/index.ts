@@ -1,6 +1,7 @@
 import "@logseq/libs";
 import { type RuleResult, runRules } from "./engine";
 import { createGraph, RULES_PAGE } from "./graph";
+import { blocksByText, type Mark, markStyle, NO_MARKS } from "./marks";
 import { parseRules, propertyRules, type RuleError } from "./rules";
 import { createRunner } from "./runner";
 import { hostSdk } from "./sdk";
@@ -12,7 +13,7 @@ const EXAMPLE_RULES = [
   "// A formula can also sit on the property itself: open the property's page and add a block such as = Quantity * Unit price",
 ];
 
-type Outcome = { written: number; problems: string[] };
+type Outcome = { written: number; problems: string[]; style: string };
 
 async function main() {
   const graph = createGraph(hostSdk);
@@ -20,19 +21,35 @@ async function main() {
 
   async function recalculate(): Promise<Outcome> {
     // Checked on every run: the app can switch between file and DB graphs after the plugin starts.
-    if (!(await logseq.App.checkCurrentIsDbGraph())) return { written: 0, problems: [] };
-    const page = parseRules(await graph.ruleLines());
-    const onProperties = propertyRules(await graph.propertyFormulas());
-    const results = await runRules([...page.rules, ...onProperties.rules], graph);
+    if (!(await logseq.App.checkCurrentIsDbGraph())) return { written: 0, problems: [], style: NO_MARKS };
+    const lines = await graph.ruleLines();
+    const formulas = await graph.propertyFormulas();
+    const page = parseRules(lines.map(([text]) => text));
+    const onProperties = propertyRules(formulas.map(([property, text]) => [property, text]));
+    const rules = [...page.rules, ...onProperties.rules];
+    const results = await runRules(rules, graph);
     const failed = [
       ...page.errors,
       ...onProperties.errors,
       ...results.filter((r) => r.error !== null),
     ] as Array<RuleError | RuleResult>;
+    const blocks = blocksByText(lines, formulas);
+    const marks: Mark[] = failed.map((f) => ({
+      blocks: blocks.get(f.text) ?? [],
+      message: ("message" in f ? f.message : f.error) ?? "",
+    }));
     return {
       written: results.reduce((total, r) => total + r.written, 0),
       problems: failed.map((f) => `${f.text}: ${"message" in f ? f.message : f.error}`),
+      style: markStyle(marks),
     };
+  }
+
+  /** Shows each problem under its rule or formula block; see marks.ts. */
+  let lastStyle = "";
+  function showMarks(style: string) {
+    if (style !== lastStyle) logseq.provideStyle({ key: "computed-properties-marks", style });
+    lastStyle = style;
   }
 
   /** Background runs speak up only when the problems change, and never while a block is being typed. */
@@ -46,7 +63,8 @@ async function main() {
 
   const runner = createRunner(
     async () => {
-      const { written, problems } = await recalculate();
+      const { written, problems, style } = await recalculate();
+      showMarks(style);
       await reportProblems(problems);
       return written;
     },
@@ -65,7 +83,8 @@ async function main() {
     { key: "computed-properties-recalculate", label: "Computed properties: recalculate" },
     async () => {
       runner.resume();
-      const { written, problems } = await recalculate();
+      const { written, problems, style } = await recalculate();
+      showMarks(style);
       lastProblems = problems.join("\n");
       const summary = `Computed properties: ${written} value(s) updated`;
       if (problems.length === 0) logseq.UI.showMsg(summary, "success");

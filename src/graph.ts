@@ -13,9 +13,10 @@ export interface HostSdk {
 }
 
 export type Graph = GraphPort & {
-  ruleLines(): Promise<string[]>;
-  /** Property title and block text for every block on a property's page that starts with =. */
-  propertyFormulas(): Promise<Array<[string, string]>>;
+  /** Text and uuid of each block of the rules page, in page order. */
+  ruleLines(): Promise<Array<[text: string, block: string]>>;
+  /** Property title, block text and block uuid for every block on a property's page that starts with =. */
+  propertyFormulas(): Promise<Array<[property: string, text: string, block: string]>>;
 };
 
 const str = (text: string) => JSON.stringify(text);
@@ -124,22 +125,27 @@ export function createGraph(sdk: HostSdk): Graph {
     },
     async propertyFormulas() {
       const found = await rows(
-        `[:find ?name ?title ?order :where [?p :logseq.property/type _] [?p :block/title ?name] (not [?p :logseq.property/deleted-at _]) [?b :block/page ?p] [?b :block/title ?title] [?b :block/order ?order] (not [?b :logseq.property/deleted-at _]) (not [?b :block/closed-value-property _])]`,
+        `[:find ?name ?title ?order ?uuid :where [?b :block/uuid ?uuid] [?p :logseq.property/type _] [?p :block/title ?name] (not [?p :logseq.property/deleted-at _]) [?b :block/page ?p] [?b :block/title ?title] [?b :block/order ?order] (not [?b :logseq.property/deleted-at _]) (not [?b :block/closed-value-property _])]`,
       );
       return found
-        .map(([name, title, order]) => [String(name), String(title).trim(), String(order)])
+        .map(([name, title, order, uuid]) => [
+          String(name),
+          String(title).trim(),
+          String(order),
+          String(uuid),
+        ])
         .filter(([, title]) => title.startsWith("="))
         .sort((a, b) => (a[0] + a[2] < b[0] + b[2] ? -1 : 1))
-        .map(([name, title]): [string, string] => [name, title]);
+        .map(([name, title, , uuid]): [string, string, string] => [name, title, uuid]);
     },
     async ruleLines() {
       const found = await rows(
-        `[:find ?title ?order :where [?p :block/title ${str(RULES_PAGE)}] (not [?p :logseq.property/deleted-at _]) [?b :block/parent ?p] [?b :block/title ?title] [?b :block/order ?order]]`,
+        `[:find ?title ?order ?uuid :where [?b :block/uuid ?uuid] [?p :block/title ${str(RULES_PAGE)}] (not [?p :logseq.property/deleted-at _]) [?b :block/parent ?p] [?b :block/title ?title] [?b :block/order ?order]]`,
       );
       return found
-        .map(([title, order]) => [String(title), String(order)])
+        .map(([title, order, uuid]) => [String(title), String(order), String(uuid)])
         .sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0))
-        .map(([title]) => title);
+        .map(([title, , uuid]): [string, string] => [title, uuid]);
     },
   };
 }

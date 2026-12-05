@@ -81,6 +81,12 @@ Tag.Property = count(Source tag via Link property)
 
 `fn` is `sum`, `avg`, `min`, `max` or `count`. `Link property` is a Node property on the source nodes that points at the target node. The target property must be a Number.
 
+## When a rule has a problem
+
+- The message appears in red under the rule block, or under the `=` block on the property's page, and stays until the rule is fixed.
+- A notification also shows the problem once, wherever you are in the graph.
+- The other rules keep running. The values of the broken rule stay as they were.
+
 ## When values are recalculated
 
 - When the graph changes, when you navigate, once an hour, and when you run `Computed properties: recalculate`.
@@ -91,6 +97,8 @@ Tag.Property = count(Source tag via Link property)
 - `now()` has minute precision. `relative()`, `today()` and `now()` are stored values: they are as fresh as the last recalculation.
 - A list result can only be stored in a many-valued Text property. Node results (links) are not supported.
 - `name()` gives the stored text of the node. A link inside the name appears as Logseq stores it (`[[` and an internal id `]]`), not as the linked page's title.
+- A computed value that you change by hand is replaced at the next recalculation, without a message. Computed properties are not marked in the app.
+- Logseq records a new "updated" time on a node each time one of its computed values changes. A formula with `today()` therefore updates its nodes once a day.
 - A tag that extends another tag does not inherit its rules.
 - Every change recalculates all rules. This is sized for personal graphs.
 - A rule cannot read its own target. Rules that feed each other in a loop are paused with a message.

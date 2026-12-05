@@ -17,4 +17,5 @@
 - Fix: `date()` rejects dates that do not exist; date arithmetic is right on days when the clock changes; a date minus a date with a time counts calendar days.
 - Fix: `format()` keeps ordinary words (`Due: D MMM`) and accepts `[text]`.
 - Fix: `&&` and `||` let a known side decide when the other is missing; `filter` drops items whose condition is empty.
+- A rule or formula with a problem shows the message under its block until it is fixed.
 - Fix: text length and splitting count visible characters; a result that is not a finite number is reported instead of stored; empty text and repeated list items are not stored.

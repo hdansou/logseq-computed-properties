@@ -136,12 +136,15 @@ describe("createGraph", () => {
       [
         /:block\/order/,
         [
-          ["second", "a1"],
-          ["first", "a0"],
+          ["second", "a1", "u2"],
+          ["first", "a0", "u1"],
         ],
       ],
     ]);
-    expect(await port.ruleLines()).toEqual(["first", "second"]);
+    expect(await port.ruleLines()).toEqual([
+      ["first", "u1"],
+      ["second", "u2"],
+    ]);
     expect(queries[0]).toContain(JSON.stringify(RULES_PAGE));
   });
 
@@ -157,15 +160,15 @@ describe("createGraph", () => {
       [
         /:block\/page \?p/,
         [
-          ["Total", "a note", "a0"],
-          ["Total", " = Quantity * Unit price", "a1"],
-          ["Balance", "=sum(T.Amount via Account)", "a0"],
+          ["Total", "a note", "a0", "u1"],
+          ["Total", " = Quantity * Unit price", "a1", "u2"],
+          ["Balance", "=sum(T.Amount via Account)", "a0", "u3"],
         ],
       ],
     ]);
     expect(await port.propertyFormulas()).toEqual([
-      ["Balance", "=sum(T.Amount via Account)"],
-      ["Total", "= Quantity * Unit price"],
+      ["Balance", "=sum(T.Amount via Account)", "u3"],
+      ["Total", "= Quantity * Unit price", "u2"],
     ]);
     expect(queries[0]).toContain(":block/closed-value-property");
   });
