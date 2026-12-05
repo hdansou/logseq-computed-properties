@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aggregate, diffValues } from "./compute";
-import { dateValue, round, type Value } from "./values";
+import { clean, dateValue, type Value } from "./values";
 
 describe("aggregate", () => {
   it("sums, counts, averages and finds bounds", () => {
@@ -20,10 +20,10 @@ describe("aggregate", () => {
   });
 });
 
-describe("round", () => {
+describe("clean", () => {
   it("removes floating point noise", () => {
-    expect(round(0.1 + 0.2)).toBe(0.3);
-    expect(round(13736.080000000002)).toBe(13736.08);
+    expect(clean(0.1 + 0.2)).toBe(0.3);
+    expect(clean(13736.080000000002)).toBe(13736.08);
   });
 });
 

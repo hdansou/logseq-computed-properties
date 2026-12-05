@@ -1,13 +1,13 @@
 import type { RollupFn } from "./rules";
-import { round, toText, type Value, valuesEqual } from "./values";
+import { clean, toText, type Value, valuesEqual } from "./values";
 
 export type Write = { uuid: string; value: Value };
 
 export function aggregate(fn: RollupFn, values: number[]): number | null {
   if (fn === "count") return values.length;
-  if (fn === "sum") return round(values.reduce((total, v) => total + v, 0));
+  if (fn === "sum") return clean(values.reduce((total, v) => total + v, 0));
   if (values.length === 0) return null;
-  if (fn === "avg") return round(values.reduce((total, v) => total + v, 0) / values.length);
+  if (fn === "avg") return clean(values.reduce((total, v) => total + v, 0) / values.length);
   return fn === "min" ? Math.min(...values) : Math.max(...values);
 }
 

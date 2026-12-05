@@ -17,16 +17,32 @@ export function typeName(value: Value): string {
   ];
 }
 
-/** Ten decimals: enough for money and ratios, and it removes binary noise such as 0.30000000000000004. */
-export function round(value: number, digits = 10): number {
-  const factor = 10 ** digits;
-  return Math.round((value + Number.EPSILON) * factor) / factor;
+/** Fifteen significant digits: removes binary noise such as 0.30000000000000004 at any size of number. */
+export function clean(value: number): number {
+  return Number.isFinite(value) ? Number(value.toPrecision(15)) + 0 : value;
 }
+
+/** A number as plain decimal text, never in exponent form. */
+export function plain(value: number): string {
+  const text = String(value);
+  if (!Number.isFinite(value) || !text.includes("e")) return text;
+  return value.toLocaleString("en-US", { useGrouping: false, maximumSignificantDigits: 15 });
+}
+
+/** Rounds on the decimal digits a person sees, halves away from zero. Negative digits round to tens, hundreds. */
+export function roundTo(value: number, digits: number): number {
+  const size = plain(Math.abs(clean(value)));
+  return Math.sign(value) * Number(`${Math.round(Number(`${size}e${digits}`))}e${-digits}`) + 0;
+}
+
+/** Numbers are equal when they agree to twelve significant digits. */
+const sameNumber = (a: number, b: number) =>
+  a === b || Math.abs(a - b) <= 1e-12 * Math.max(Math.abs(a), Math.abs(b));
 
 export function valuesEqual(a: Value, b: Value): boolean {
   if (a === null || b === null) return a === b;
-  if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) <= 1e-9;
-  if (isDate(a) && isDate(b)) return a.ms === b.ms;
+  if (typeof a === "number" && typeof b === "number") return sameNumber(a, b);
+  if (isDate(a) && isDate(b)) return compareDates(a, b) === 0;
   if (Array.isArray(a) && Array.isArray(b))
     return a.length === b.length && a.every((item, i) => valuesEqual(item, b[i]));
   return a === b;
@@ -36,7 +52,7 @@ export function toText(value: Value): string {
   if (value === null) return "";
   if (Array.isArray(value)) return value.map(toText).join(", ");
   if (isDate(value)) return formatDate(value, value.hasTime ? "YYYY-MM-DD HH:mm" : "YYYY-MM-DD");
-  return String(value);
+  return typeof value === "number" ? plain(clean(value)) : String(value);
 }
 
 const MONTHS = [
@@ -74,21 +90,32 @@ export function formatDate(value: DateValue, pattern: string): string {
     mm: pad(d.getMinutes()),
     ss: pad(d.getSeconds()),
   };
-  return pattern.replace(/YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd|HH|H|mm|ss/g, (token) => parts[token]);
+  // [text] is kept as written. A run of letters is replaced only when all of it is tokens, so "Due" stays.
+  return pattern.replace(/\[([^\]]*)\]|[A-Za-z]+/g, (run, literal) => {
+    if (literal !== undefined) return literal;
+    const tokens = run.match(TOKENS) ?? [];
+    return tokens.join("") === run ? tokens.map((token: string) => parts[token]).join("") : run;
+  });
 }
+const TOKENS = /YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd|HH|H|mm|ss/g;
 
 export function parseDate(text: string): DateValue | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(text.trim());
   if (!match) return null;
   const [, y, m, d, h, min, s] = match;
-  const date = new Date(
-    Number(y),
-    Number(m) - 1,
-    Number(d),
-    Number(h ?? 0),
-    Number(min ?? 0),
-    Number(s ?? 0),
-  );
+  const wanted = [y, Number(m) - 1, d, h ?? 0, min ?? 0, s ?? 0].map(Number);
+  const date = new Date(2000, wanted[1], wanted[2], wanted[3], wanted[4], wanted[5]);
+  date.setFullYear(wanted[0], wanted[1], wanted[2]); // the constructor reads years below 100 as 19xx
+  const got = [
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate(),
+    date.getHours(),
+    date.getMinutes(),
+    date.getSeconds(),
+  ];
+  // A date that does not exist (30 February) rolls over; refuse it instead.
+  if (got.some((part, i) => part !== wanted[i])) return null;
   return dateValue(date.getTime(), h !== undefined);
 }
 
@@ -100,14 +127,17 @@ export function startOfDay(value: DateValue): DateValue {
 export function addDays(value: DateValue, days: number): DateValue {
   const d = new Date(value.ms);
   const whole = Math.trunc(days);
-  const shifted = new Date(
-    d.getFullYear(),
-    d.getMonth(),
-    d.getDate() + whole,
-    d.getHours(),
-    d.getMinutes(),
-    d.getSeconds(),
-  );
+  // A date without a time stays at the start of its day, even where the clock change removes midnight.
+  const shifted = value.hasTime
+    ? new Date(
+        d.getFullYear(),
+        d.getMonth(),
+        d.getDate() + whole,
+        d.getHours(),
+        d.getMinutes(),
+        d.getSeconds(),
+      )
+    : new Date(d.getFullYear(), d.getMonth(), d.getDate() + whole);
   return dateValue(shifted.getTime() + (days - whole) * 86400000, value.hasTime || days !== whole);
 }
 
@@ -116,10 +146,15 @@ const dayNumber = (value: DateValue) => {
   return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
 };
 
-/** Days from b to a. Whole calendar days when neither has a time of day. */
+/** Earlier first. Two dates without a time compare by calendar day. */
+export function compareDates(a: DateValue, b: DateValue): number {
+  return !a.hasTime && !b.hasTime ? dayNumber(a) - dayNumber(b) : a.ms - b.ms;
+}
+
+/** Days from b to a: whole calendar days unless both have a time of day, then elapsed time in days. */
 export function daysBetween(a: DateValue, b: DateValue): number {
-  if (!a.hasTime && !b.hasTime) return dayNumber(a) - dayNumber(b);
-  return round((a.ms - b.ms) / 86400000);
+  if (!a.hasTime || !b.hasTime) return dayNumber(a) - dayNumber(b);
+  return (a.ms - b.ms) / 86400000;
 }
 
 export function relativeDate(value: DateValue, now: number): string {
@@ -128,12 +163,13 @@ export function relativeDate(value: DateValue, now: number): string {
   if (days === 1) return "tomorrow";
   if (days === -1) return "yesterday";
   const size = Math.abs(days);
+  const months = Math.round(size / 30.44);
   const amount =
     size < 31
       ? [size, "day"]
-      : size < 365
-        ? [Math.round(size / 30.44), "month"]
-        : [Math.round(size / 365.25), "year"];
+      : months < 12
+        ? [months, "month"]
+        : [Math.max(1, Math.round(size / 365.25)), "year"];
   const phrase = `${amount[0]} ${amount[1]}${amount[0] === 1 ? "" : "s"}`;
   return days > 0 ? `in ${phrase}` : `${phrase} ago`;
 }

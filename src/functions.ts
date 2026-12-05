@@ -1,11 +1,13 @@
 import {
+  clean,
+  compareDates,
   type DateValue,
   dateValue,
   formatDate,
   isDate,
   parseDate,
   relativeDate,
-  round,
+  roundTo,
   startOfDay,
   toText,
   typeName,
@@ -32,7 +34,18 @@ function expect<T extends Value>(check: (v: Value) => v is T, wanted: string) {
     return value;
   };
 }
-const num = expect((v): v is number => typeof v === "number", "a number");
+const isNumber = expect((v): v is number => typeof v === "number", "a number");
+/** Functions see numbers without binary noise, so floor((0.1 + 0.7) * 10) is 8. */
+const num = (value: Value, fn: string) => clean(isNumber(value, fn));
+const digitCount = (value: Value, fn: string, min: number) => {
+  const digits = num(value, fn);
+  if (!Number.isInteger(digits) || digits < min || digits > 15)
+    throw new Error(`${fn} digits must be a whole number from ${min} to 15`);
+  return digits;
+};
+const SEGMENTER = new Intl.Segmenter();
+/** Visible characters: an emoji with a skin tone is one. */
+const characters = (value: string) => [...SEGMENTER.segment(value)].map((part) => part.segment);
 const text = expect((v): v is string => typeof v === "string", "text");
 const date = expect(isDate, "a date");
 const list = expect((v): v is Value[] => Array.isArray(v), "a list");
@@ -41,11 +54,18 @@ const numbers = (value: Value, fn: string) =>
     .filter((v) => v !== null)
     .map((v) => num(v, fn));
 
+/** Throws unless both values are numbers, both dates, both text, or both true/false. */
+export function sameKind(a: Value, b: Value): void {
+  if (typeName(a) !== typeName(b)) throw new Error(`Cannot compare ${typeName(a)} with ${typeName(b)}`);
+}
+
+/** Order of two values of one kind. Text is ordered as a person would: case and accents close together, "item 9" before "item 10". */
 export function compare(a: Value, b: Value): number {
-  if (typeof a === "number" && typeof b === "number") return a - b;
-  if (isDate(a) && isDate(b)) return a.ms - b.ms;
-  const [x, y] = [toText(a), toText(b)];
-  return x < y ? -1 : x > y ? 1 : 0;
+  sameKind(a, b);
+  if (typeof a === "number" && typeof b === "number") return valuesEqual(a, b) ? 0 : a - b;
+  if (isDate(a) && isDate(b)) return compareDates(a, b);
+  if (typeof a === "string" && typeof b === "string") return a.localeCompare(b, "en", { numeric: true });
+  throw new Error(`Cannot put ${typeName(a)} in order`);
 }
 
 const fn = (min: number, max: number, run: Strict["run"]): Strict => ({ min, max, run });
@@ -71,13 +91,13 @@ export const FUNCTIONS: Record<string, FunctionSpec> = {
 
   // number
   round: fn(1, 2, ([value, digits], _ctx, name) =>
-    round(num(value, name), digits === undefined ? 0 : num(digits, name)),
+    roundTo(num(value, name), digits === undefined ? 0 : digitCount(digits, name, -15)),
   ),
   ceil: fn(1, 1, ([value], _ctx, name) => Math.ceil(num(value, name))),
   floor: fn(1, 1, ([value], _ctx, name) => Math.floor(num(value, name))),
   abs: fn(1, 1, ([value], _ctx, name) => Math.abs(num(value, name))),
   tofixed: fn(2, 2, ([value, digits], _ctx, name) =>
-    round(num(value, name), num(digits, name)).toFixed(num(digits, name)),
+    roundTo(num(value, name), digitCount(digits, name, 0)).toFixed(digitCount(digits, name, 0)),
   ),
 
   // text
@@ -87,9 +107,11 @@ export const FUNCTIONS: Record<string, FunctionSpec> = {
       : text(haystack, name).includes(toText(needle)),
   ),
   replace: fn(3, 3, ([value, from, to], _ctx, name) =>
-    text(value, name).split(text(from, name)).join(text(to, name)),
+    from === "" ? text(value, name) : text(value, name).split(text(from, name)).join(text(to, name)),
   ),
-  split: fn(2, 2, ([value, separator], _ctx, name) => text(value, name).split(text(separator, name))),
+  split: fn(2, 2, ([value, separator], _ctx, name) =>
+    separator === "" ? characters(text(value, name)) : text(value, name).split(text(separator, name)),
+  ),
   lower: fn(1, 1, ([value], _ctx, name) => text(value, name).toLowerCase()),
   upper: fn(1, 1, ([value], _ctx, name) => text(value, name).toUpperCase()),
   title: fn(1, 1, ([value], _ctx, name) =>
@@ -97,7 +119,9 @@ export const FUNCTIONS: Record<string, FunctionSpec> = {
   ),
   encode: fn(1, 1, ([value], _ctx, name) => encodeURIComponent(text(value, name))),
   trim: fn(1, 1, ([value], _ctx, name) => text(value, name).trim()),
-  length: fn(1, 1, ([value], _ctx, name) => (Array.isArray(value) ? value.length : text(value, name).length)),
+  length: fn(1, 1, ([value], _ctx, name) =>
+    Array.isArray(value) ? value.length : characters(text(value, name)).length,
+  ),
 
   // date
   date: fn(1, 1, ([value], _ctx, name): DateValue => {
@@ -126,9 +150,9 @@ export const FUNCTIONS: Record<string, FunctionSpec> = {
   ),
   first: fn(1, 1, ([value], _ctx, name) => list(value, name)[0] ?? null),
   last: fn(1, 1, ([value], _ctx, name) => list(value, name).at(-1) ?? null),
-  sum: fn(1, 1, ([value], _ctx, name) => round(numbers(value, name).reduce((total, v) => total + v, 0))),
+  sum: fn(1, 1, ([value], _ctx, name) => numbers(value, name).reduce((total, v) => total + v, 0)),
   avg: fn(1, 1, ([value], _ctx, name) => {
     const values = numbers(value, name);
-    return values.length === 0 ? null : round(values.reduce((total, v) => total + v, 0) / values.length);
+    return values.length === 0 ? null : values.reduce((total, v) => total + v, 0) / values.length;
   }),
 };

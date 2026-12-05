@@ -6,8 +6,10 @@ A formula reads properties of the same node by their titles and combines them wi
 
 ## Rules that apply everywhere
 
-- **Property names.** Write the title as it is: `Unit price`. Put it in brackets when it contains an operator character: `[Net-price]`.
+- **Property names.** Write the title as it is: `Unit price`. Put it in brackets when it contains an operator character or parentheses: `[Net-price]`, `[Total (EUR)]`.
 - **Literals.** Numbers `12.5`, text `"in quotes"`, `true` and `false`.
+- **Numbers.** Results keep 15 significant digits, so `0.1 + 0.2` is `0.3` and large amounts stay exact. Dividing by zero gives no result.
+- **Text.** Length and splitting count visible characters, so an emoji is one. `contains` and `==` are case-sensitive.
 - **Missing values.** When an input is missing, the result is empty and the stored value is removed. `default()`, `empty()` and `if()` let you handle a missing input.
 - **Types.** A function given the wrong type of value reports an error for that formula; the other formulas still run.
 - **Result type.** The result must fit the property that stores it: Number, Text, URL, Checkbox (true/false), Date, DateTime, or a many-valued Text property for a list.
@@ -17,13 +19,13 @@ A formula reads properties of the same node by their titles and combines them wi
 | Operator | Description | Example | With | Result |
 |---|---|---|---|---|
 | `+ - * /` | Arithmetic on numbers. Dividing by zero gives no result. | `Quantity * Unit price` | Quantity = 3, Unit price = 4.5 | `13.5` |
-| `%` | The remainder of a division. | `Minutes % 60` | Minutes = 155 | `35` |
+| `%` | The remainder of a division. Works on decimals; the sign follows the left side (`-7 % 3` is `-1`). | `Minutes % 60` | Minutes = 155 | `35` |
 | `+ with text` | Joins text. A number or date next to text is turned into text. | `"Q" + Quarter` | Quarter = 4 | `Q4` |
-| `date + number` | Moves a date by a number of days. Use - to go back. | `Deadline + 7` | Deadline = 2026-12-24 | `2026-12-31` |
-| `date - date` | The number of days between two dates. | `Deadline - today()` | Deadline = 2026-12-24 | `37` |
-| `== !=` | Equal, not equal. Works on numbers, text, dates and true/false. | `Status == "Done"` | Status = Doing | `false` |
-| `< <= > >=` | Compares numbers, dates, or text in alphabetical order. | `Deadline < today()` | Deadline = 2026-12-24 | `false` |
-| `&& \|\| !` | And, or, not. Each side must be true/false. | `!Done && Deadline < today()` | Done = false, Deadline = 2026-11-01 | `true` |
+| `date + number` | Moves a date by a number of days. Use - to go back. Half a day adds 12 hours and gives a date with a time. | `Deadline + 7` | Deadline = 2026-12-24 | `2026-12-31` |
+| `date - date` | The number of days between two dates: whole calendar days, unless both sides have a time, then elapsed time (1.5 for 36 hours). | `Deadline - today()` | Deadline = 2026-12-24 | `37` |
+| `== !=` | Equal, not equal. Both sides must be the same kind: numbers, text, dates or true/false. Text is case-sensitive. | `Status == "Done"` | Status = Doing | `false` |
+| `< <= > >=` | Compares two numbers, two dates, or two texts in dictionary order (`item 9` before `item 10`). Different kinds give an error: write `date("2026-12-01")` to compare with a date. | `Deadline < today()` | Deadline = 2026-12-24 | `false` |
+| `&& \|\| !` | And, or, not. Each side must be true/false. A side that settles the answer wins even when the other is missing: `false && Missing` is false. | `!Done && Deadline < today()` | Done = false, Deadline = 2026-11-01 | `true` |
 | `( )` | Parentheses set the order. Without them * / % come before + -. | `(Price - Cost) / Price` | Price = 10, Cost = 6 | `0.4` |
 
 ## General functions
@@ -43,7 +45,7 @@ A formula reads properties of the same node by their titles and combines them wi
 
 | Function | Description | Example | With | Result |
 |---|---|---|---|---|
-| `round(number, digits)` | Rounds to the given number of decimals. Without `digits`, to a whole number. | `round(Price * 1.2, 2)` | Price = 12.345 | `14.81` |
+| `round(number, digits)` | Rounds to the given number of decimals; halves go away from zero (`2.5` to `3`, `-2.5` to `-3`). Without `digits`, to a whole number; `-2` rounds to hundreds. | `round(Price * 1.2, 2)` | Price = 12.345 | `14.81` |
 | `ceil(number)` | Rounds up to a whole number. | `ceil(Hours / 8)` | Hours = 20 | `3` |
 | `floor(number)` | Rounds down to a whole number. | `floor(Points / 10)` | Points = 47 | `4` |
 | `abs(number)` | The number without its sign. | `abs(Amount)` | Amount = -18.9 | `18.9` |
@@ -65,11 +67,11 @@ A formula reads properties of the same node by their titles and combines them wi
 
 ## Date functions
 
-A Date property gives a date; a DateTime property gives a date with a time. Patterns for `format`: `YYYY YY MMMM MMM MM M DD D dddd ddd HH H mm ss`.
+A Date property gives a date; a DateTime property gives a date with a time. Dates and times are in the time zone of the device. Patterns for `format`: `YYYY YY MMMM MMM MM M DD D dddd ddd HH H mm ss`, in English and case-sensitive. Other words are kept as written (`Due: D MMM`); put text in brackets when it is itself a pattern letter (`[D] D`).
 
 | Function | Description | Example | With | Result |
 |---|---|---|---|---|
-| `date(text) or date(date)` | Reads `YYYY-MM-DD` or `YYYY-MM-DD HH:mm` as a date. Given a date, removes its time. | `date(Year + "-12-31")` | Year = 2026 | `2026-12-31` |
+| `date(text) or date(date)` | Reads `YYYY-MM-DD` or `YYYY-MM-DD HH:mm` as a date (with the time when the text has one). A date that does not exist is an error. Given a date, removes its time. | `date(Year + "-12-31")` | Year = 2026 | `2026-12-31` |
 | `time(date)` | The time of day as text, `HH:mm`. | `time(Starts)` | Starts = 2026-11-20 14:30 | `14:30` |
 | `format(date, pattern)` | The date as text in the given pattern. | `format(Deadline, "ddd D MMM YYYY")` | Deadline = 2026-12-24 | `Thu 24 Dec 2026` |
 | `relative(date)` | The distance from today in words. | `relative(Deadline)` | Deadline = 2026-12-24 | `in 1 month` |
@@ -85,7 +87,7 @@ A property that holds many values gives a list, in no fixed order: sort it befor
 |---|---|---|---|---|
 | `filter(list, condition)` | Keeps the items for which the condition is true. | `filter(Keywords, length(value) > 3)` | Keywords = pen, paper, ink | `paper` |
 | `map(list, formula)` | Computes a new item from each item. | `map(Keywords, upper(value))` | Keywords = ink, paper | `INK, PAPER` |
-| `sort(list)` | Smallest first: numbers by value, dates by time, text alphabetically. | `sort(Keywords)` | Keywords = pen, ink, paper | `ink, paper, pen` |
+| `sort(list)` | Smallest first: numbers by value, dates by time, text in dictionary order. All items must be the same kind. | `sort(Keywords)` | Keywords = pen, ink, paper | `ink, paper, pen` |
 | `reverse(list)` | The list in the opposite order. | `reverse(sort(Keywords))` | Keywords = pen, ink, paper | `pen, paper, ink` |
 | `unique(list)` | Removes repeated items. | `unique(Keywords)` | Keywords = pen, ink, pen | `pen, ink` |
 | `join(list, separator)` | Joins the items into one text. | `join(sort(Keywords), " / ")` | Keywords = pen, ink | `ink / pen` |

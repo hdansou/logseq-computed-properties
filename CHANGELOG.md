@@ -12,3 +12,9 @@
 - Formula reference in `docs/functions.md`, generated from examples that the tests run.
 - `name()`: the node's name as text in a formula.
 - `encode()` for web addresses, and results stored in URL properties.
+- Fix (adversarial review, 2026-11-30): amounts above about 300,000 are no longer changed by rounding; `round` and `tofixed` round halves away from zero; `%` works on decimals; `1 / 3 * 3` is 1.
+- Fix: comparing different kinds (text with a number, a date with text) is an error instead of a silent text comparison. Text is ordered as in a dictionary.
+- Fix: `date()` rejects dates that do not exist; date arithmetic is right on days when the clock changes; a date minus a date with a time counts calendar days.
+- Fix: `format()` keeps ordinary words (`Due: D MMM`) and accepts `[text]`.
+- Fix: `&&` and `||` let a known side decide when the other is missing; `filter` drops items whose condition is empty.
+- Fix: text length and splitting count visible characters; a result that is not a finite number is reported instead of stored; empty text and repeated list items are not stored.

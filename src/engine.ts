@@ -60,12 +60,17 @@ export function fitTarget(value: Value, target: PropertyInfo, title: string): Va
     if (target.type !== "default")
       throw new Error(`"${title}" holds many values; only Text lists can be computed`);
     if (!Array.isArray(value)) throw mismatch();
-    const items = value.filter((item) => item !== null).map(toText);
+    // Logseq keeps a list as a set of non-empty values; storing anything else would never read back equal.
+    const items = [...new Set(value.map(toText).filter((item) => item !== ""))];
     return items.length === 0 ? null : items;
   }
   if (Array.isArray(value)) throw mismatch();
-  if (target.type === "number" && typeof value === "number") return value;
-  if ((target.type === "default" || target.type === "url") && typeof value === "string") return value;
+  if (target.type === "number" && typeof value === "number") {
+    if (!Number.isFinite(value))
+      throw new Error(`The formula for "${title}" gives a result that is not a usable number`);
+    return value;
+  }
+  if ((target.type === "default" || target.type === "url") && typeof value === "string") return value || null;
   if (target.type === "checkbox" && typeof value === "boolean") return value;
   if (target.type === "datetime" && isDate(value)) return value;
   if (target.type === "date" && isDate(value)) return startOfDay(value);

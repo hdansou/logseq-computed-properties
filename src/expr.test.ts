@@ -38,7 +38,7 @@ describe("comparison and boolean", () => {
     expect(run('Status == "Done"', { Status: "Done" })).toBe(true);
     expect(run('Status != "Done"', { Status: "Done" })).toBe(false);
     expect(run("Due < today()", { Due: day(2026, 11, 1) })).toBe(true);
-    expect(run('1 == "1"')).toBe(false);
+    expect(() => run('1 == "1"')).toThrow("Cannot compare a number with text");
   });
   it("combines conditions", () => {
     expect(run("A > 1 && B > 1", { A: 2, B: 0 })).toBe(false);

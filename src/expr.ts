@@ -3,8 +3,18 @@
 // [brackets] allow operator characters inside a name. Boolean operators are symbols (&& || !) so that
 // words such as "and" stay usable in names.
 
-import { type Context, compare, FUNCTIONS } from "./functions";
-import { addDays, daysBetween, isDate, round, toText, typeName, type Value, valuesEqual } from "./values";
+import { type Context, compare, FUNCTIONS, sameKind } from "./functions";
+import {
+  addDays,
+  clean,
+  daysBetween,
+  isDate,
+  plain,
+  toText,
+  typeName,
+  type Value,
+  valuesEqual,
+} from "./values";
 
 type BinaryOp = "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<" | "<=" | ">" | ">=" | "&&" | "||";
 
@@ -19,7 +29,7 @@ type Token = { type: "literal"; value: Value } | { type: "name"; name: string } 
 
 const SYMBOLS = ["&&", "||", "==", "!=", "<=", ">=", "+", "-", "*", "/", "%", "(", ")", ",", "<", ">", "!"];
 const SPECIAL = '+-*/%(),<>=!&|"[]';
-const NUMBER = /^\d+(\.\d+)?$/;
+const NUMBER = /^(\d+\.?\d*|\.\d+)(e\d+)?$/i;
 /** Names bound inside the second argument of filter and map. */
 const LAMBDA_NAMES = ["value", "index"];
 
@@ -54,7 +64,7 @@ function tokenize(text: string): Token[] {
     } else {
       let end = i;
       while (end < text.length && !SPECIAL.includes(text[end])) end++;
-      const word = text.slice(i, end).trim();
+      const word = text.slice(i, end).trim().replace(/\s+/g, " ");
       if (NUMBER.test(word)) tokens.push({ type: "literal", value: Number(word) });
       else if (word === "true" || word === "false") tokens.push({ type: "literal", value: word === "true" });
       else tokens.push({ type: "name", name: word });
@@ -86,8 +96,11 @@ export function parseExpression(text: string): Expr {
 
   function call(name: string): Expr {
     const fn = name.toLowerCase();
+    if (!Object.hasOwn(FUNCTIONS, fn))
+      throw new Error(
+        `Unknown function ${name}(). If "${name}" starts a property title that has parentheses, write the title in [brackets]`,
+      );
     const spec = FUNCTIONS[fn];
-    if (!spec) throw new Error(`Unknown function ${name}()`);
     take("(");
     const args: Expr[] = [];
     if (peekOp() !== ")") {
@@ -177,14 +190,28 @@ function arithmetic(op: BinaryOp, left: Exclude<Value, null>, right: Exclude<Val
     if ((op === "+" || op === "-") && typeof right === "number")
       return addDays(left, op === "+" ? right : -right);
   }
+  if (op === "+" && typeof left === "number" && isDate(right)) return addDays(right, left);
   if (typeof left !== "number" || typeof right !== "number") {
     throw new Error(`${op} needs numbers, got ${typeName(left)} and ${typeName(right)}`);
   }
-  if (op === "+") return round(left + right);
-  if (op === "-") return round(left - right);
-  if (op === "*") return round(left * right);
+  if (op === "+") return left + right;
+  if (op === "-") return left - right;
+  if (op === "*") return left * right;
   if (right === 0) return null;
-  return round(op === "/" ? left / right : left % right);
+  return op === "/" ? left / right : remainder(clean(left), clean(right));
+}
+
+/** Remainder on the decimal digits, so 0.3 % 0.1 is 0. The sign follows the left side. */
+function remainder(left: number, right: number): number {
+  const decimals = (n: number) => (plain(n).split(".")[1] ?? "").length;
+  const factor = 10 ** Math.max(decimals(left), decimals(right));
+  return (Math.round(left * factor) % Math.round(right * factor)) / factor;
+}
+
+/** Removes binary noise from a finished result. Steps in between keep full precision, so 1 / 3 * 3 is 1. */
+function tidy(value: Value): Value {
+  if (typeof value === "number") return clean(value);
+  return Array.isArray(value) ? value.map(tidy) : value;
 }
 
 const truthy = (value: Value, what: string): boolean => {
@@ -194,30 +221,43 @@ const truthy = (value: Value, what: string): boolean => {
 
 /** The result is null ("nothing") when an input is missing or a divisor is zero. Type mismatches throw. */
 export function evaluate(expr: Expr, env: Env): Value {
+  return tidy(compute(expr, env));
+}
+
+/** && and ||: a side that settles the answer wins, even when the other side is missing or not evaluated. */
+function logic(op: "&&" | "||", expr: { left: Expr; right: Expr }, env: Env): Value {
+  const settles = op === "||";
+  const left = compute(expr.left, env);
+  if (left !== null && truthy(left, op) === settles) return settles;
+  const right = compute(expr.right, env);
+  if (right !== null && truthy(right, op) === settles) return settles;
+  return left === null || right === null ? null : !settles;
+}
+
+function compute(expr: Expr, env: Env): Value {
   switch (expr.type) {
     case "literal":
       return expr.value;
     case "name":
       return env.values[expr.name] ?? null;
     case "unary": {
-      const operand = evaluate(expr.operand, env);
+      const operand = compute(expr.operand, env);
       if (operand === null) return null;
       if (expr.op === "!") return !truthy(operand, "!");
       if (typeof operand !== "number") throw new Error(`- needs a number, got ${typeName(operand)}`);
       return -operand;
     }
     case "binary": {
-      const left = evaluate(expr.left, env);
-      const right = evaluate(expr.right, env);
+      if (expr.op === "&&" || expr.op === "||") return logic(expr.op, expr, env);
+      const left = compute(expr.left, env);
+      const right = compute(expr.right, env);
       if (left === null || right === null) return null;
       switch (expr.op) {
-        case "&&":
-          return truthy(left, "&&") && truthy(right, "&&");
-        case "||":
-          return truthy(left, "||") || truthy(right, "||");
         case "==":
+          sameKind(left, right);
           return valuesEqual(left, right);
         case "!=":
+          sameKind(left, right);
           return !valuesEqual(left, right);
         case "<":
           return compare(left, right) < 0;
@@ -239,25 +279,28 @@ export function evaluate(expr: Expr, env: Env): Value {
 function callFunction(fn: string, args: Expr[], env: Env): Value {
   const spec = FUNCTIONS[fn];
   if (!("lazy" in spec)) {
-    const values = args.map((arg) => evaluate(arg, env));
+    const values = args.map((arg) => compute(arg, env));
     return values.some((v) => v === null) ? null : spec.run(values as Exclude<Value, null>[], env, fn);
   }
   if (fn === "if") {
-    const condition = evaluate(args[0], env);
-    return condition === null ? null : evaluate(args[truthy(condition, "if") ? 1 : 2], env);
+    const condition = compute(args[0], env);
+    return condition === null ? null : compute(args[truthy(condition, "if") ? 1 : 2], env);
   }
   if (fn === "empty") {
-    const value = evaluate(args[0], env);
+    const value = compute(args[0], env);
     return value === null || value === "" || (Array.isArray(value) && value.length === 0);
   }
-  if (fn === "default") return evaluate(args[0], env) ?? evaluate(args[1], env);
+  if (fn === "default") return compute(args[0], env) ?? compute(args[1], env);
 
-  const items = evaluate(args[0], env);
+  const items = compute(args[0], env);
   if (items === null) return null;
   if (!Array.isArray(items)) throw new Error(`${fn} expects a list, got ${typeName(items)}`);
   const each = (value: Value, index: number) =>
-    evaluate(args[1], { ...env, values: { ...env.values, value, index } });
+    compute(args[1], { ...env, values: { ...env.values, value, index } });
   return fn === "map"
     ? items.map(each)
-    : items.filter((value, index) => truthy(each(value, index), "filter"));
+    : items.filter((value, index) => {
+        const keep = each(value, index);
+        return keep !== null && truthy(keep, "filter");
+      });
 }

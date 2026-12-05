@@ -55,7 +55,14 @@ export const OPERATORS: Entry[] = [
     "13.5",
     { Quantity: "3", "Unit price": "4.5" },
   ),
-  e("%", "a % b", "The remainder of a division.", "Minutes % 60", "35", { Minutes: "155" }),
+  e(
+    "%",
+    "a % b",
+    "The remainder of a division. Works on decimals; the sign follows the left side (`-7 % 3` is `-1`).",
+    "Minutes % 60",
+    "35",
+    { Minutes: "155" },
+  ),
   e(
     "+ with text",
     "text + value",
@@ -67,18 +74,25 @@ export const OPERATORS: Entry[] = [
   e(
     "date + number",
     "date + days",
-    "Moves a date by a number of days. Use - to go back.",
+    "Moves a date by a number of days. Use - to go back. Half a day adds 12 hours and gives a date with a time.",
     "Deadline + 7",
     "2026-12-31",
     { Deadline: 'date("2026-12-24")' },
   ),
-  e("date - date", "date - date", "The number of days between two dates.", "Deadline - today()", "37", {
-    Deadline: 'date("2026-12-24")',
-  }),
+  e(
+    "date - date",
+    "date - date",
+    "The number of days between two dates: whole calendar days, unless both sides have a time, then elapsed time (1.5 for 36 hours).",
+    "Deadline - today()",
+    "37",
+    {
+      Deadline: 'date("2026-12-24")',
+    },
+  ),
   e(
     "== !=",
     "a == b",
-    "Equal, not equal. Works on numbers, text, dates and true/false.",
+    "Equal, not equal. Both sides must be the same kind: numbers, text, dates or true/false. Text is case-sensitive.",
     'Status == "Done"',
     "false",
     { Status: '"Doing"' },
@@ -86,7 +100,7 @@ export const OPERATORS: Entry[] = [
   e(
     "< <= > >=",
     "a < b",
-    "Compares numbers, dates, or text in alphabetical order.",
+    'Compares two numbers, two dates, or two texts in dictionary order (`item 9` before `item 10`). Different kinds give an error: write `date("2026-12-01")` to compare with a date.',
     "Deadline < today()",
     "false",
     { Deadline: 'date("2026-12-24")' },
@@ -94,7 +108,7 @@ export const OPERATORS: Entry[] = [
   e(
     "&& || !",
     "a && b",
-    "And, or, not. Each side must be true/false.",
+    "And, or, not. Each side must be true/false. A side that settles the answer wins even when the other is missing: `false && Missing` is false.",
     "!Done && Deadline < today()",
     "true",
     { Done: "false", Deadline: 'date("2026-11-01")' },
@@ -162,7 +176,7 @@ export const GROUPS: Group[] = [
       e(
         "round",
         "round(number, digits)",
-        "Rounds to the given number of decimals. Without `digits`, to a whole number.",
+        "Rounds to the given number of decimals; halves go away from zero (`2.5` to `3`, `-2.5` to `-3`). Without `digits`, to a whole number; `-2` rounds to hundreds.",
         "round(Price * 1.2, 2)",
         "14.81",
         { Price: "12.345" },
@@ -238,12 +252,12 @@ export const GROUPS: Group[] = [
   {
     title: "Date",
     intro:
-      "A Date property gives a date; a DateTime property gives a date with a time. Patterns for `format`: `YYYY YY MMMM MMM MM M DD D dddd ddd HH H mm ss`.",
+      "A Date property gives a date; a DateTime property gives a date with a time. Dates and times are in the time zone of the device. Patterns for `format`: `YYYY YY MMMM MMM MM M DD D dddd ddd HH H mm ss`, in English and case-sensitive. Other words are kept as written (`Due: D MMM`); put text in brackets when it is itself a pattern letter (`[D] D`).",
     entries: [
       e(
         "date",
         "date(text) or date(date)",
-        "Reads `YYYY-MM-DD` or `YYYY-MM-DD HH:mm` as a date. Given a date, removes its time.",
+        "Reads `YYYY-MM-DD` or `YYYY-MM-DD HH:mm` as a date (with the time when the text has one). A date that does not exist is an error. Given a date, removes its time.",
         'date(Year + "-12-31")',
         "2026-12-31",
         { Year: "2026" },
@@ -302,7 +316,7 @@ export const GROUPS: Group[] = [
       e(
         "sort",
         "sort(list)",
-        "Smallest first: numbers by value, dates by time, text alphabetically.",
+        "Smallest first: numbers by value, dates by time, text in dictionary order. All items must be the same kind.",
         "sort(Keywords)",
         "ink, paper, pen",
         { Keywords: 'split("pen,ink,paper", ",")' },
