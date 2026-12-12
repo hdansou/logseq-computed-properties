@@ -126,8 +126,8 @@ export const FUNCTIONS: Record<string, FunctionSpec> = {
   number: fn(1, 1, ([value], _ctx, name) => {
     if (typeof value === "number") return value;
     const source = text(value, name).trim();
-    if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(source))
-      throw new Error(`${name} expects text like 12.5, got "${source}"`);
+    if (!/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(source))
+      throw new Error(`${name} expects text like 12.5, got "${source.slice(0, 40)}"`);
     return Number(source);
   }),
 
@@ -173,7 +173,9 @@ export const FUNCTIONS: Record<string, FunctionSpec> = {
     if (value !== undefined && isDate(value)) return startOfDay(value);
     const parsed = parseDate(text(value, name));
     if (!parsed)
-      throw new Error(`date expects YYYY-MM-DD or YYYY-MM-DD HH:mm, got "${toText(value ?? null)}"`);
+      throw new Error(
+        `date expects YYYY-MM-DD or YYYY-MM-DD HH:mm, got "${toText(value ?? null).slice(0, 40)}"`,
+      );
     return parsed;
   }),
   time: fn(1, 1, ([value], _ctx, name) => formatDate(date(value, name), "HH:mm")),

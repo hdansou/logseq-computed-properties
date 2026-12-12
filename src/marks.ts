@@ -28,9 +28,16 @@ export function blocksByText(
   return found;
 }
 
+/** A block id goes into a CSS selector, so anything that is not an id is left out. */
+const BLOCK_ID = /^[0-9a-f-]{36}$/i;
+/** Messages can quote text from the graph; a mark stays readable and small. */
+const MAX_MESSAGE = 300;
+
 export function markStyle(marks: Mark[]): string {
   const messages = new Map<string, string[]>();
-  for (const mark of marks) for (const block of mark.blocks) add(messages, block, mark.message);
+  for (const mark of marks)
+    for (const block of mark.blocks)
+      if (BLOCK_ID.test(block)) add(messages, block, mark.message.slice(0, MAX_MESSAGE));
   const rules = [...messages].map(
     ([block, texts]) =>
       `div.ls-block[blockid=${quoted(block)}]::after{content:${quoted(`⚠ ${texts.join(" · ")}`)};display:block;margin:0 0 6px 28px;font-size:12px;line-height:1.4;color:var(--rx-red-11,#c0392b)}`,

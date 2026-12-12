@@ -24,6 +24,7 @@ Scope: REQUIREMENTS.md. Each task is done when its test passes and, for T6 onwar
   - Palette commands, typed into the command palette: `open rules` created the rules page with its four example lines and opened it; `recalculate` showed "0 value(s) updated"
   - Undo: with rules running, ⌘Z never reached the input edit (each press took back a computed value that the plugin rewrote; with rules off the same press reverted the edit). Fixed with the undo guard. Checked: edit 3 → 10, three presses gave 10/45/Small, 10/13.5/Small, 3/13.5/Small and stayed; redo restored 10/45/Large; one press alone was healed after the quiet time. ⌘Z was sent through the page's key handler; a control (undo of a text edit) proved that route works
   - Screenshot replaced by a table view of items with the computed Total column
+- [x] T17 Security audit and fixes, 0.1.2 (2026-12-12, `src/security.test.ts`): quadratic number patterns made linear and formula length capped (a 200000-digit rule took 37 s to parse), text results capped at 100000 characters, name lookups ignore object members such as `constructor`, marks accept only block ids and cut messages at 300 characters, workflow actions pinned by commit. Found sound: CSS escaping (the host inserts styles as text), notifications (plain text unless they start with `[:`), no eval, no network, no secrets. Reasoned from the code, not run in the app: hostile titles in queries
 
 Open:
 - The plugin was not run in the web app (`web` is left out of the manifest) or from a marketplace install

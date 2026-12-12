@@ -28,6 +28,7 @@ export function renderReference(): string {
     '- **Literals.** Numbers `12.5`, text `"in quotes"`, `true` and `false`.',
     "- **Numbers.** Results keep 15 significant digits, so `0.1 + 0.2` is `0.3` and large amounts stay exact. Dividing by zero gives no result.",
     "- **Text.** Length and splitting count visible characters, so an emoji is one. `contains` and `==` are case-sensitive.",
+    "- **Size.** A formula can have at most 5000 characters, and a text result at most 100000.",
     "- **Missing values.** When an input is missing, the result is empty and the stored value is removed. `default()`, `empty()` and `if()` let you handle a missing input.",
     "- **Types.** A function given the wrong type of value reports an error for that formula; the other formulas still run.",
     "- **Result type.** The result must fit the property that stores it: Number, Text, URL, Checkbox (true/false), Date, DateTime, or a many-valued Text property for a list.",

@@ -35,6 +35,7 @@ The plugin reads rules from the graph, computes each rule's values, and writes o
 - **Stored results.** The plugin keeps no state of its own. Rules are blocks, results are property values, and problems are shown with CSS only.
 - **Whole recalculation.** Every run recomputes all rules and writes only differences. A run that writes nothing ends the cycle.
 - **Undo.** Logseq puts every plugin write on the undo stack, and plugins are not told that a change is an undo. `compute.ts` remembers each write (`createUndoGuard`); when a stored value is back to what it was before the write while the rule still gives the written value, the engine leaves it. `index.ts` clears the memory after 5 seconds without such a case, and everything is computed again.
+- **Text from the graph is hostile.** Rules, titles and values can come from another person on a shared graph. Queries take titles through JSON escaping; marks escape their CSS string and accept only block ids; formulas and text results have size limits; name lookups ignore JavaScript's own object members. `src/security.test.ts` holds the cases.
 - **Numbers.** Arithmetic keeps full precision; results are cut to 15 significant digits when they are finished, stored or shown.
 
 ## Stored value shapes

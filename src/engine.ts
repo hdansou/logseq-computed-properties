@@ -108,7 +108,8 @@ async function formulaWrites(
       : await port.nodes(rule.tag);
   const desired = new Map<string, Value>();
   for (const uuid of nodes) {
-    const values: Record<string, Value> = {};
+    // No prototype, so a property titled "__proto__" is an ordinary key.
+    const values: Record<string, Value> = Object.create(null);
     for (const [name, byNode] of inputs) values[name] = byNode.get(uuid) ?? null;
     desired.set(
       uuid,

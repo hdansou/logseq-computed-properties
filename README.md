@@ -101,7 +101,13 @@ To roll up only some of the nodes, compute the filtered value on the source firs
 - When the graph changes, when you navigate, once an hour, and when you run `Computed properties: recalculate`.
 - Only on devices where the plugin runs. A change made on mobile is picked up the next time the graph is open on desktop.
 
+## Shared graphs
+
+Rules are blocks in the graph. On a synced or shared graph, a rule that someone else wrote runs on your device too. A rule can only read properties and write its own target property: it cannot run code, reach the network or read files. The worst a bad rule does is store wrong values or show a problem message.
+
 ## Limits
+
+- A formula can have at most 5000 characters, and a text result at most 100000.
 
 - `now()` has minute precision. `relative()`, `today()` and `now()` are stored values: they are as fresh as the last recalculation.
 - A list result can only be stored in a many-valued Text property. Node results (links) are not supported.

@@ -4,6 +4,14 @@
 export type DateValue = { kind: "date"; ms: number; hasTime: boolean };
 export type Value = number | string | boolean | DateValue | Value[] | null;
 
+/** The longest text a formula may produce. Guards against formulas that grow text without end. */
+export const MAX_TEXT = 100000;
+export function sized<T extends Value>(value: T): T {
+  if (typeof value === "string" && value.length > MAX_TEXT)
+    throw new Error(`The formula gives text longer than ${MAX_TEXT} characters`);
+  return value;
+}
+
 export const dateValue = (ms: number, hasTime: boolean): DateValue => ({ kind: "date", ms, hasTime });
 export const isDate = (value: Value): value is DateValue =>
   typeof value === "object" && value !== null && !Array.isArray(value) && value.kind === "date";

@@ -10,6 +10,7 @@ import {
   daysBetween,
   isDate,
   plain,
+  sized,
   toText,
   typeName,
   type Value,
@@ -29,7 +30,10 @@ type Token = { type: "literal"; value: Value } | { type: "name"; name: string } 
 
 const SYMBOLS = ["&&", "||", "==", "!=", "<=", ">=", "+", "-", "*", "/", "%", "(", ")", ",", "<", ">", "!"];
 const SPECIAL = '+-*/%(),<>=!&|"[]';
-const NUMBER = /^(\d+\.?\d*|\.\d+)(e\d+)?$/i;
+// Written so that a long run of digits is read in one pass (no overlapping alternatives).
+const NUMBER = /^(\d+(\.\d*)?|\.\d+)(e\d+)?$/i;
+/** A longer formula is refused: every graph change parses every rule again. */
+const MAX_FORMULA = 5000;
 /** Names bound inside the second argument of filter and map. */
 const LAMBDA_NAMES = ["value", "index"];
 
@@ -83,6 +87,7 @@ const LEVELS: BinaryOp[][] = [
 ];
 
 export function parseExpression(text: string): Expr {
+  if (text.length > MAX_FORMULA) throw new Error(`A formula can have at most ${MAX_FORMULA} characters`);
   const tokens = tokenize(text);
   let pos = 0;
   const peekOp = () => {
@@ -187,7 +192,7 @@ export type Env = Context & { values: Record<string, Value> };
 
 function arithmetic(op: BinaryOp, left: Exclude<Value, null>, right: Exclude<Value, null>): Value {
   if (op === "+" && (typeof left === "string" || typeof right === "string"))
-    return toText(left) + toText(right);
+    return sized(toText(left) + toText(right));
   if (isDate(left)) {
     if (op === "-" && isDate(right)) return daysBetween(left, right);
     if ((op === "+" || op === "-") && typeof right === "number")
@@ -242,7 +247,8 @@ function compute(expr: Expr, env: Env): Value {
     case "literal":
       return expr.value;
     case "name":
-      return env.values[expr.name] ?? null;
+      // hasOwn: a node without a property called "constructor" must not read JavaScript's own.
+      return Object.hasOwn(env.values, expr.name) ? (env.values[expr.name] ?? null) : null;
     case "unary": {
       const operand = compute(expr.operand, env);
       if (operand === null) return null;
@@ -290,7 +296,7 @@ function callFunction(fn: string, args: Expr[], env: Env): Value {
   };
   if (!("lazy" in spec)) {
     const values = args.map((arg) => compute(arg, env));
-    return values.some((v) => v === null) ? null : spec.run(values as Exclude<Value, null>[], env, fn);
+    return values.some((v) => v === null) ? null : sized(spec.run(values as Exclude<Value, null>[], env, fn));
   }
   if (fn === "if") {
     const condition = compute(arg(0), env);

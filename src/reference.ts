@@ -19,7 +19,7 @@ export type Group = { title: string; intro?: string; entries: Entry[] };
 export const EXAMPLE_NOW = new Date(2026, 10, 17, 9, 0).getTime();
 
 export function runExample(example: Example): { inputs: Record<string, string>; result: string } {
-  const values: Record<string, Value> = {};
+  const values: Record<string, Value> = Object.create(null);
   for (const [name, source] of Object.entries(example.inputs ?? {})) {
     values[name] = evaluate(parseExpression(source), { values: {}, now: EXAMPLE_NOW });
   }

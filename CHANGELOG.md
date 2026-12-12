@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.2 - 2026-12-12
+
+### Security
+
+- A rule or a value with a very long run of digits no longer freezes the plugin. A formula can have at most 5000 characters.
+- A formula that makes text longer than 100000 characters is reported as a problem.
+- A property titled `constructor`, `toString` or `__proto__` reads as an ordinary property.
+- Problem marks accept only block ids and keep messages short.
+- The release workflows use actions pinned by commit.
+
 ## 0.1.1 - 2026-12-12
 
 ### Fixed
