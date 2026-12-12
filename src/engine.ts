@@ -35,12 +35,13 @@ const WRITABLE = ["number", "default", "url", "checkbox", "date", "datetime"];
 
 async function property(port: GraphPort, title: string, types: string[]): Promise<PropertyInfo> {
   const found = await port.properties(title);
-  if (found.length === 0) throw new Error(`Property "${title}" not found`);
+  const [only] = found;
+  if (!only) throw new Error(`Property "${title}" not found`);
   if (found.length > 1) throw new Error(`More than one property is named "${title}"`);
-  if (!types.includes(found[0].type)) {
+  if (!types.includes(only.type)) {
     throw new Error(`Property "${title}" must have type ${types.map((t) => TYPE_LABELS[t]).join(", ")}`);
   }
-  return found[0];
+  return only;
 }
 
 async function tag(port: GraphPort, title: string): Promise<void> {

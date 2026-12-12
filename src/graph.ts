@@ -102,7 +102,10 @@ export function createGraph(sdk: HostSdk): Graph {
         if (value === null) continue;
         byNode.set(String(uuid), [...(byNode.get(String(uuid)) ?? []), value]);
       }
-      return [...byNode].map(([uuid, values]): [string, Value] => [uuid, property.many ? values : values[0]]);
+      return [...byNode].map(([uuid, values]): [string, Value] => [
+        uuid,
+        property.many ? values : (values[0] ?? null),
+      ]);
     },
     async names(tag, property) {
       const found = await rows(
@@ -128,7 +131,7 @@ export function createGraph(sdk: HostSdk): Graph {
         `[:find ?name ?title ?order ?uuid :where [?b :block/uuid ?uuid] [?p :logseq.property/type _] [?p :block/title ?name] (not [?p :logseq.property/deleted-at _]) [?b :block/page ?p] [?b :block/title ?title] [?b :block/order ?order] (not [?b :logseq.property/deleted-at _]) (not [?b :block/closed-value-property _])]`,
       );
       return found
-        .map(([name, title, order, uuid]) => [
+        .map(([name, title, order, uuid]): [string, string, string, string] => [
           String(name),
           String(title).trim(),
           String(order),
@@ -143,7 +146,7 @@ export function createGraph(sdk: HostSdk): Graph {
         `[:find ?title ?order ?uuid :where [?b :block/uuid ?uuid] [?p :block/title ${str(RULES_PAGE)}] (not [?p :logseq.property/deleted-at _]) [?b :block/parent ?p] [?b :block/title ?title] [?b :block/order ?order]]`,
       );
       return found
-        .map(([title, order, uuid]) => [String(title), String(order), String(uuid)])
+        .map(([title, order, uuid]): [string, string, string] => [String(title), String(order), String(uuid)])
         .sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0))
         .map(([title, , uuid]): [string, string] => [title, uuid]);
     },

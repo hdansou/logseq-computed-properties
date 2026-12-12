@@ -10,7 +10,7 @@ function fakeGraph(nodes: Node[], properties: Record<string, string>) {
   const port: GraphPort = {
     async properties(title) {
       if (!(title in properties)) return [];
-      const [type, many] = properties[title].split(" ");
+      const [type = "", many] = (properties[title] ?? "").split(" ");
       return [{ ident: `:p/${title}`, type, many: many === "many" }];
     },
     async tagCount(title) {
@@ -23,7 +23,7 @@ function fakeGraph(nodes: Node[], properties: Record<string, string>) {
       const name = ident.slice(3);
       return nodes
         .filter((n) => (tag === null || n.tags.includes(tag)) && name in n.props)
-        .map((n) => [n.uuid, n.props[name]]);
+        .map((n) => [n.uuid, n.props[name] ?? null]);
     },
     async names(tag, property) {
       const has = (n: Node) =>
@@ -146,13 +146,13 @@ describe("rollup rules", () => {
   it("requires the link to be a node property", async () => {
     const { port } = fakeGraph(nodes(), properties);
     const [result] = await run(["Account.Balance = sum(Transaction.Amount via Amount)"], port);
-    expect(result.error).toMatch(/Amount.*Node/);
+    expect(result?.error).toMatch(/Amount.*Node/);
   });
 
   it("requires a Number target", async () => {
     const { port } = fakeGraph(nodes(), { ...properties, Label: "default" });
     const [result] = await run(["Account.Label = sum(Transaction.Amount via Account)"], port);
-    expect(result.error).toMatch(/Label.*Number/);
+    expect(result?.error).toMatch(/Label.*Number/);
   });
 });
 
@@ -163,7 +163,7 @@ describe("runRules", () => {
       Double: "number",
     });
     const results = await run(["Purchase.Nope = Quantity", "Purchase.Double = Quantity * 2"], port);
-    expect(results[0].error).not.toBeNull();
+    expect(results[0]?.error).not.toBeNull();
     expect(writes).toEqual([["a", ":p/Double", 4]]);
   });
 });
@@ -270,7 +270,7 @@ describe("formulas kept on a property", () => {
   it("rejects a formula without an input property", async () => {
     const { port } = fakeGraph([], properties);
     const [result] = await runOn([["Total", "= 1 + 1"]], port);
-    expect(result.error).toBe("A formula on a property needs at least one input property");
+    expect(result?.error).toBe("A formula on a property needs at least one input property");
   });
 
   it("rolls up onto the linked nodes and clears nodes nothing links to", async () => {
@@ -316,7 +316,7 @@ describe("URL results", () => {
   it("stores text in a URL property", async () => {
     const { port, writes } = fakeGraph([{ uuid: "a", tags: ["Project"], props: {} }], { Folder: "url" });
     const [result] = await run(['Project.Folder = "http://pc:8000/" + encode(name())'], port);
-    expect(result.error).toBeNull();
+    expect(result?.error).toBeNull();
     expect(writes).toEqual([["a", ":p/Folder", "http://pc:8000/Title%20a"]]);
   });
 });

@@ -76,6 +76,6 @@ describe("propertyRules", () => {
     ]);
     expect(rules).toEqual([]);
     expect(errors.map((e) => e.text)).toEqual(["Total", "Bad = (", "Self = Self + 1"]);
-    expect(errors[0].message).toBe("More than one block starts with = on this property's page");
+    expect(errors[0]?.message).toBe("More than one block starts with = on this property's page");
   });
 });

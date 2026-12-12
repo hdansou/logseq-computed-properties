@@ -44,7 +44,7 @@ export function valuesEqual(a: Value, b: Value): boolean {
   if (typeof a === "number" && typeof b === "number") return sameNumber(a, b);
   if (isDate(a) && isDate(b)) return compareDates(a, b) === 0;
   if (Array.isArray(a) && Array.isArray(b))
-    return a.length === b.length && a.every((item, i) => valuesEqual(item, b[i]));
+    return a.length === b.length && a.every((item, i) => valuesEqual(item, b[i] ?? null));
   return a === b;
 }
 
@@ -74,17 +74,19 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 export function formatDate(value: DateValue, pattern: string): string {
   const d = new Date(value.ms);
+  const month = MONTHS[d.getMonth()] ?? "";
+  const weekday = DAYS[d.getDay()] ?? "";
   const parts: Record<string, string> = {
     YYYY: String(d.getFullYear()),
     YY: String(d.getFullYear()).slice(-2),
-    MMMM: MONTHS[d.getMonth()],
-    MMM: MONTHS[d.getMonth()].slice(0, 3),
+    MMMM: month,
+    MMM: month.slice(0, 3),
     MM: pad(d.getMonth() + 1),
     M: String(d.getMonth() + 1),
     DD: pad(d.getDate()),
     D: String(d.getDate()),
-    dddd: DAYS[d.getDay()],
-    ddd: DAYS[d.getDay()].slice(0, 3),
+    dddd: weekday,
+    ddd: weekday.slice(0, 3),
     HH: pad(d.getHours()),
     H: String(d.getHours()),
     mm: pad(d.getMinutes()),
@@ -103,7 +105,14 @@ export function parseDate(text: string): DateValue | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(text.trim());
   if (!match) return null;
   const [, y, m, d, h, min, s] = match;
-  const wanted = [y, Number(m) - 1, d, h ?? 0, min ?? 0, s ?? 0].map(Number);
+  const wanted = [y, Number(m) - 1, d, h ?? 0, min ?? 0, s ?? 0].map(Number) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
   const date = new Date(2000, wanted[1], wanted[2], wanted[3], wanted[4], wanted[5]);
   date.setFullYear(wanted[0], wanted[1], wanted[2]); // the constructor reads years below 100 as 19xx
   const got = [

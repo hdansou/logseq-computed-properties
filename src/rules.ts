@@ -44,9 +44,10 @@ export function parseRule(line: string): Rule {
 function parseRight(text: string, tag: string | null, target: string, right: string): Rule {
   const rollup = ROLLUP.exec(right);
   if (rollup) {
-    const fn = rollup[1].toLowerCase() as RollupFn;
-    const source = rollup[2].trim();
-    const link = rollup[3].trim();
+    const [, name = "", from = "", via = ""] = rollup;
+    const fn = name.toLowerCase() as RollupFn;
+    const source = from.trim();
+    const link = via.trim();
     if (fn === "count") {
       return { kind: "rollup", text, tag, target, fn, sourceTag: source, sourceProperty: null, link };
     }
@@ -79,9 +80,10 @@ export function propertyRules(entries: Array<[string, string]>): { rules: Rule[]
       errors.push({ text: property, message: "More than one block starts with = on this property's page" });
       continue;
     }
-    const text = `${property} = ${formulas[0]}`;
+    const formula = formulas[0] ?? "";
+    const text = `${property} = ${formula}`;
     try {
-      rules.push(parseRight(text, null, property, formulas[0]));
+      rules.push(parseRight(text, null, property, formula));
     } catch (err) {
       errors.push({ text, message: (err as Error).message });
     }

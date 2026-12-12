@@ -6,11 +6,11 @@ import { toText, type Value } from "./values";
 export type Example = {
   formula: string;
   /** Property values the example reads, written as formulas: { Deadline: 'date("2026-12-24")' }. */
-  inputs?: Record<string, string>;
+  inputs?: Record<string, string> | undefined;
   /** The result as text, the way a Text property would store it. Empty text means no result. */
   result: string;
   /** The title of the node the example is computed for, when the formula uses name(). */
-  nodeName?: string;
+  nodeName?: string | undefined;
 };
 export type Entry = { name: string; signature: string; summary: string; example: Example };
 export type Group = { title: string; intro?: string; entries: Entry[] };

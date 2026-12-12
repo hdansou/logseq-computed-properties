@@ -19,7 +19,7 @@ import {
 } from "./values";
 
 /** `name` is the title of the node the formula is computed for. */
-export type Context = { now: number; name?: string | null };
+export type Context = { now: number; name?: string | null | undefined };
 
 /** A strict function gets evaluated arguments and is skipped (result: nothing) when any argument is missing. */
 type Strict = {
@@ -31,29 +31,33 @@ type Strict = {
 export type Lazy = { min: number; max: number; lazy: true };
 export type FunctionSpec = Strict | Lazy;
 
+/** An argument as a function receives it. The parser checks the count, so only an optional one is undefined. */
+type Arg = Value | undefined;
 function expect<T extends Value>(check: (v: Value) => v is T, wanted: string) {
-  return (value: Value, fn: string): T => {
+  return (arg: Arg, fn: string): T => {
+    const value = arg ?? null;
     if (!check(value)) throw new Error(`${fn} expects ${wanted}, got ${typeName(value)}`);
     return value;
   };
 }
 const isNumber = expect((v): v is number => typeof v === "number", "a number");
 /** Functions see numbers without binary noise, so floor((0.1 + 0.7) * 10) is 8. */
-const num = (value: Value, fn: string) => clean(isNumber(value, fn));
-const digitCount = (value: Value, fn: string, min: number) => {
+const num = (value: Arg, fn: string) => clean(isNumber(value, fn));
+const digitCount = (value: Arg, fn: string, min: number) => {
   const digits = num(value, fn);
   if (!Number.isInteger(digits) || digits < min || digits > 15)
     throw new Error(`${fn} digits must be a whole number from ${min} to 15`);
   return digits;
 };
-const whole = (value: Value, fn: string, what: string) => {
+const whole = (value: Arg, fn: string, what: string) => {
   const n = num(value, fn);
   if (!Number.isInteger(n)) throw new Error(`${fn} ${what} must be a whole number`);
   return n;
 };
 /** A power or root without a real, finite answer is an error, not a stored NaN. */
-const finite = (result: number, fn: string, args: Value[]) => {
-  if (!Number.isFinite(result)) throw new Error(`${fn} has no result for ${args.map(toText).join(" and ")}`);
+const finite = (result: number, fn: string, args: Arg[]) => {
+  if (!Number.isFinite(result))
+    throw new Error(`${fn} has no result for ${args.map((arg) => toText(arg ?? null)).join(" and ")}`);
   return result;
 };
 const SEGMENTER = new Intl.Segmenter();
@@ -62,7 +66,7 @@ const characters = (value: string) => [...SEGMENTER.segment(value)].map((part) =
 const text = expect((v): v is string => typeof v === "string", "text");
 const date = expect(isDate, "a date");
 const list = expect((v): v is Value[] => Array.isArray(v), "a list");
-const numbers = (value: Value, fn: string) =>
+const numbers = (value: Arg, fn: string) =>
   list(value, fn)
     .filter((v) => v !== null)
     .map((v) => num(v, fn));
@@ -130,8 +134,8 @@ export const FUNCTIONS: Record<string, FunctionSpec> = {
   // text
   contains: fn(2, 2, ([haystack, needle], _ctx, name) =>
     Array.isArray(haystack)
-      ? haystack.some((item) => valuesEqual(item, needle))
-      : text(haystack, name).includes(toText(needle)),
+      ? haystack.some((item) => valuesEqual(item, needle ?? null))
+      : text(haystack, name).includes(toText(needle ?? null)),
   ),
   replace: fn(3, 3, ([value, from, to], _ctx, name) =>
     from === "" ? text(value, name) : text(value, name).split(text(from, name)).join(text(to, name)),
@@ -145,7 +149,8 @@ export const FUNCTIONS: Record<string, FunctionSpec> = {
       end === undefined ? undefined : whole(end, name, "position"),
     ];
     if (Array.isArray(value)) return value.slice(...range);
-    if (typeof value !== "string") throw new Error(`${name} expects text or a list, got ${typeName(value)}`);
+    if (typeof value !== "string")
+      throw new Error(`${name} expects text or a list, got ${typeName(value ?? null)}`);
     return characters(value)
       .slice(...range)
       .join("");
@@ -165,9 +170,10 @@ export const FUNCTIONS: Record<string, FunctionSpec> = {
 
   // date
   date: fn(1, 1, ([value], _ctx, name): DateValue => {
-    if (isDate(value)) return startOfDay(value);
+    if (value !== undefined && isDate(value)) return startOfDay(value);
     const parsed = parseDate(text(value, name));
-    if (!parsed) throw new Error(`date expects YYYY-MM-DD or YYYY-MM-DD HH:mm, got "${toText(value)}"`);
+    if (!parsed)
+      throw new Error(`date expects YYYY-MM-DD or YYYY-MM-DD HH:mm, got "${toText(value ?? null)}"`);
     return parsed;
   }),
   time: fn(1, 1, ([value], _ctx, name) => formatDate(date(value, name), "HH:mm")),

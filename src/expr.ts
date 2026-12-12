@@ -37,7 +37,7 @@ function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
   let i = 0;
   while (i < text.length) {
-    const ch = text[i];
+    const ch = text.charAt(i);
     const symbol = SYMBOLS.find((s) => text.startsWith(s, i));
     if (/\s/.test(ch)) {
       i++;
@@ -63,7 +63,7 @@ function tokenize(text: string): Token[] {
       throw new Error(`Unexpected ${ch} in formula`);
     } else {
       let end = i;
-      while (end < text.length && !SPECIAL.includes(text[end])) end++;
+      while (end < text.length && !SPECIAL.includes(text.charAt(end))) end++;
       const word = text.slice(i, end).trim().replace(/\s+/g, " ");
       if (NUMBER.test(word)) tokens.push({ type: "literal", value: Number(word) });
       else if (word === "true" || word === "false") tokens.push({ type: "literal", value: word === "true" });
@@ -96,11 +96,12 @@ export function parseExpression(text: string): Expr {
 
   function call(name: string): Expr {
     const fn = name.toLowerCase();
-    if (!Object.hasOwn(FUNCTIONS, fn))
+    // hasOwn: "constructor" and "__proto__" are not functions of the language.
+    const spec = Object.hasOwn(FUNCTIONS, fn) ? FUNCTIONS[fn] : undefined;
+    if (!spec)
       throw new Error(
         `Unknown function ${name}(). If "${name}" starts a property title that has parentheses, write the title in [brackets]`,
       );
-    const spec = FUNCTIONS[fn];
     take("(");
     const args: Expr[] = [];
     if (peekOp() !== ")") {
@@ -280,33 +281,40 @@ function compute(expr: Expr, env: Env): Value {
 
 function callFunction(fn: string, args: Expr[], env: Env): Value {
   const spec = FUNCTIONS[fn];
+  if (!spec) throw new Error(`Unknown function ${fn}()`);
+  // The parser checked the number of arguments, so a missing one is a bug in the function table.
+  const arg = (i: number): Expr => {
+    const expr = args[i];
+    if (!expr) throw new Error(`${fn}() is missing argument ${i + 1}`);
+    return expr;
+  };
   if (!("lazy" in spec)) {
     const values = args.map((arg) => compute(arg, env));
     return values.some((v) => v === null) ? null : spec.run(values as Exclude<Value, null>[], env, fn);
   }
   if (fn === "if") {
-    const condition = compute(args[0], env);
-    return condition === null ? null : compute(args[truthy(condition, "if") ? 1 : 2], env);
+    const condition = compute(arg(0), env);
+    return condition === null ? null : compute(arg(truthy(condition, "if") ? 1 : 2), env);
   }
   if (fn === "ifs") {
     for (let i = 0; i + 1 < args.length; i += 2) {
-      const condition = compute(args[i], env);
+      const condition = compute(arg(i), env);
       if (condition === null) return null;
-      if (truthy(condition, "ifs")) return compute(args[i + 1], env);
+      if (truthy(condition, "ifs")) return compute(arg(i + 1), env);
     }
-    return compute(args[args.length - 1], env);
+    return compute(arg(args.length - 1), env);
   }
   if (fn === "empty") {
-    const value = compute(args[0], env);
+    const value = compute(arg(0), env);
     return value === null || value === "" || (Array.isArray(value) && value.length === 0);
   }
-  if (fn === "default") return compute(args[0], env) ?? compute(args[1], env);
+  if (fn === "default") return compute(arg(0), env) ?? compute(arg(1), env);
 
-  const items = compute(args[0], env);
+  const items = compute(arg(0), env);
   if (items === null) return null;
   if (!Array.isArray(items)) throw new Error(`${fn} expects a list, got ${typeName(items)}`);
   const each = (value: Value, index: number) =>
-    compute(args[1], { ...env, values: { ...env.values, value, index } });
+    compute(arg(1), { ...env, values: { ...env.values, value, index } });
   return fn === "map"
     ? items.map(each)
     : items.filter((value, index) => {
