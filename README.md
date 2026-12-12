@@ -9,7 +9,7 @@ A Logseq DB plugin that keeps properties up to date from formulas. Results are s
 - **From the marketplace:** open *Plugins*, then *Marketplace*, and search for *Computed Properties*.
 - **By hand:** download the zip from the [latest release](https://github.com/hdansou/logseq-computed-properties/releases/latest) and unpack it. In Logseq, turn on *Developer mode* in the settings, open *Plugins*, choose *Load unpacked plugin* and select the folder.
 
-The plugin works in DB graphs on the desktop app. It was checked in Logseq-DB 2.0.2.
+The plugin works in DB graphs, in the desktop app and in the web app. It was checked in Logseq-DB 2.0.2 and in app.logseq.com.
 
 ## Write a rule
 

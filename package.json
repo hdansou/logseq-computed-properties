@@ -58,6 +58,7 @@
     "main": "dist/index.html",
     "supportsDB": true,
     "supportsDBOnly": true,
+    "web": true,
     "minSDKVersion": "0.3.4"
   }
 }
