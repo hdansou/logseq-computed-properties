@@ -28,7 +28,7 @@ Scope: REQUIREMENTS.md. Each task is done when its test passes and, for T6 onwar
 - [x] T18 Web app check (2026-12-12): the 0.1.2 production build, served from localhost and registered in app.logseq.com on its demo graph, loaded and ran. Both palette commands worked, `Item.Total = Quantity * Price` and `Item.Size = if(Total > 30, "Large", "Small")` stored 13.5/39/25 and Small/Large/Small, a changed Quantity gave 45 and Large, and a broken rule showed its mark and message. The browser's local-network check had to be disabled for the localhost frame (a test-setup matter; a marketplace install does not load from localhost). Not covered there: undo, rollups, formulas on a property page
 
 Open:
-- The plugin was not run from a marketplace install (needs the listing)
+- Repo made public 2026-12-12; listing PR logseq/marketplace#988 open. After it merges: install from the marketplace once and check the plugin runs (not possible before)
 - The post drafts said 37 functions (it is 53); their sources are no longer on disk. The teaser video caption was corrected to 53 on 2026-12-12
 - Undo was not tried with a physical keyboard (the screen was locked during the check)
 - Repo is private; making it public and the marketplace PR need the owner's go-ahead
