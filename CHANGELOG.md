@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0 - 2026-12-12
+
+First release listed on the Logseq marketplace. From this version on, the rule syntax, the function names and the rules page title are stable: a change that breaks them needs a new major version.
+
+### Added
+
+- The plugin is marked as working in the web app. It was checked in app.logseq.com.
+
 ## 0.1.2 - 2026-12-12
 
 ### Security
