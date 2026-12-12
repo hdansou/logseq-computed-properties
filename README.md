@@ -2,7 +2,12 @@
 
 A Logseq DB plugin that keeps properties up to date from formulas. Results are stored in ordinary properties, so table views can show, sort, filter and group them.
 
-Status: 0.1.0, not released. The engine is verified in Logseq-DB 2.0.2; see `tasks.md` for what is checked and how.
+## Install
+
+- **From the marketplace:** open *Plugins*, then *Marketplace*, and search for *Computed Properties*.
+- **By hand:** download the zip from the [latest release](https://github.com/hdansou/logseq-computed-properties/releases/latest) and unpack it. In Logseq, turn on *Developer mode* in the settings, open *Plugins*, choose *Load unpacked plugin* and select the folder.
+
+The plugin works in DB graphs on the desktop app. It was checked in Logseq-DB 2.0.2.
 
 ## Write a rule
 
@@ -55,11 +60,11 @@ Functions:
 
 | Group | Functions |
 |---|---|
-| Global | `if(condition, then, else)`, `default(value, fallback)`, `empty(value)`, `now()`, `today()`, `min(...)`, `max(...)` |
-| Number | `round(n, digits)`, `ceil(n)`, `floor(n)`, `abs(n)`, `toFixed(n, digits)` |
-| Text | `contains(text, part)`, `replace(text, from, to)`, `split(text, separator)`, `lower(text)`, `upper(text)`, `title(text)`, `trim(text)`, `length(text)` |
-| Date | `date("2026-03-09")`, `date(dateTime)`, `time(date)`, `format(date, "YYYY-MM-DD")`, `relative(date)`, `year(date)`, `month(date)`, `day(date)` |
-| List | `filter(list, condition)`, `map(list, formula)`, `sort(list)`, `reverse(list)`, `unique(list)`, `join(list, separator)`, `first(list)`, `last(list)`, `sum(list)`, `avg(list)`, `length(list)`, `contains(list, item)` |
+| General | `if`, `ifs`, `default`, `empty`, `now`, `today`, `name`, `min`, `max` |
+| Number | `round`, `ceil`, `floor`, `abs`, `tofixed`, `pow`, `sqrt`, `number` |
+| Text | `contains`, `replace`, `split`, `slice`, `startswith`, `endswith`, `lower`, `upper`, `title`, `trim`, `encode`, `length` |
+| Date | `date`, `time`, `format`, `relative`, `year`, `month`, `day`, `hour`, `minute`, `weekday`, `week`, `addmonths`, `monthsbetween`, `yearsbetween` |
+| List | `filter`, `map`, `sort`, `reverse`, `unique`, `join`, `first`, `last`, `sum`, `avg` |
 
 Rules of the language:
 
@@ -100,6 +105,7 @@ To roll up only some of the nodes, compute the filtered value on the source firs
 - A list result can only be stored in a many-valued Text property. Node results (links) are not supported.
 - `name()` gives the stored text of the node. A link inside the name appears as Logseq stores it (`[[` and an internal id `]]`), not as the linked page's title.
 - A computed value that you change by hand is replaced at the next recalculation, without a message. Computed properties are not marked in the app.
+- Undo after a recalculation is not verified: after you undo a change to an input, check that the computed value followed.
 - Logseq records a new "updated" time on a node each time one of its computed values changes. A formula with `today()` therefore updates its nodes once a day.
 - A tag that extends another tag does not inherit its rules.
 - Every change recalculates all rules. This is sized for personal graphs.

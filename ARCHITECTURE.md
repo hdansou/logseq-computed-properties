@@ -1,0 +1,41 @@
+# Architecture
+
+The plugin reads rules from the graph, computes each rule's values, and writes only the values that changed. Results are stored in ordinary Logseq properties.
+
+## Flow of one recalculation
+
+1. `index.ts` is triggered by a graph change, a navigation, the hourly timer or the recalculate command. `runner.ts` merges triggers into one run at a time.
+2. `graph.ts` reads the rule blocks: the blocks of the page `Plugin settings: Computed properties`, and every block that starts with `=` on a property's page.
+3. `rules.ts` parses each rule into a formula rule or a rollup rule. `expr.ts` parses the formula text into a tree.
+4. `engine.ts` resolves tags and properties by title, reads the input values through the graph port, and computes the desired value of every node: `expr.ts` evaluates formulas, `compute.ts` aggregates rollups.
+5. `compute.ts` compares desired values with stored ones. `engine.ts` writes the differences through the graph port.
+6. `marks.ts` turns the problems into CSS that shows each message under its rule block. `index.ts` hands the CSS to the app and shows a notification when the problems change.
+
+## Modules
+
+| Module | Role | Touches the SDK |
+|---|---|---|
+| `values.ts` | Value types (number, text, true/false, date, list), number cleaning, date arithmetic and formatting | No |
+| `functions.ts` | The function table: one entry per formula function | No |
+| `expr.ts` | Tokenizer, parser and evaluator for formulas | No |
+| `rules.ts` | Rule text to rule objects | No |
+| `compute.ts` | Rollup aggregation and the diff between stored and desired values | No |
+| `engine.ts` | Runs rules over a `GraphPort`; checks result types against target properties | No |
+| `runner.ts` | Serializes runs and pauses rule sets that never settle | No |
+| `marks.ts` | Problem messages as CSS for the rule blocks | No |
+| `reference.ts`, `reference-doc.ts` | The function reference and its Markdown rendering (`docs/functions.md`) | No |
+| `graph.ts` | Implements `GraphPort` with datascript queries over an injected `HostSdk` | Through `HostSdk` |
+| `sdk.ts` | The `HostSdk` made of real SDK calls; the only casts around SDK typings | Yes |
+| `index.ts` | Entry: commands, triggers, notifications, wiring | Yes |
+
+## Rules that keep it simple
+
+- **Pure core.** Every module except `sdk.ts` and `index.ts` runs in tests without Logseq. Tests pass a fake `HostSdk` or `GraphPort`.
+- **One function, one entry.** A formula function is one entry in `FUNCTIONS`, one entry in `reference.ts` (its example is a test), and its name in the README table. Tests fail when any of the three is missing.
+- **Stored results.** The plugin keeps no state of its own. Rules are blocks, results are property values, and problems are shown with CSS only.
+- **Whole recalculation.** Every run recomputes all rules and writes only differences. A run that writes nothing ends the cycle.
+- **Numbers.** Arithmetic keeps full precision; results are cut to 15 significant digits when they are finished, stored or shown.
+
+## Stored value shapes
+
+Each property type is stored differently (a Date is a link to a journal page, a Number is a value entity). The shapes are recorded in `src/sdk.ts` and decoded in `src/graph.ts`; `scripts/probe-entry.ts` re-checks them against a running app.

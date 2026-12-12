@@ -16,6 +16,11 @@ describe("function reference", () => {
     if (name in FUNCTIONS) expect(example.formula).toContain(`${name}(`);
   });
 
+  it("README.md names every function", () => {
+    const readme = readFileSync("README.md", "utf8");
+    expect(Object.keys(FUNCTIONS).filter((name) => !readme.includes(`\`${name}\``))).toEqual([]);
+  });
+
   it("docs/functions.md is up to date (run `bun run docs`)", () => {
     expect(readFileSync("docs/functions.md", "utf8")).toBe(renderReference());
   });

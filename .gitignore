@@ -5,3 +5,8 @@ dist/
 coverage/
 *.tsbuildinfo
 docs/teaser.mp4
+.env*
+.vite/
+.cache/
+.claude/
+tmp/

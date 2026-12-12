@@ -108,18 +108,20 @@ async function main() {
     },
   );
 
-  const offChanged = logseq.DB.onChanged(() => runner.trigger());
-  // Leaving the rules page is when a half-typed rule is finished: run again so its problems are reported.
-  logseq.App.onRouteChanged(() => runner.trigger());
-  logseq.App.onCurrentGraphChanged(() => {
-    lastProblems = "";
-    runner.resume();
-    runner.trigger();
-  });
+  const offHooks: unknown[] = [
+    logseq.DB.onChanged(() => runner.trigger()),
+    // Leaving the rules page is when a half-typed rule is finished: run again so its problems are reported.
+    logseq.App.onRouteChanged(() => runner.trigger()),
+    logseq.App.onCurrentGraphChanged(() => {
+      lastProblems = "";
+      runner.resume();
+      runner.trigger();
+    }),
+  ];
   // Time-based formulas (today(), now(), relative()) need a run even when nothing was edited.
   const hourly = setInterval(() => runner.trigger(), 60 * 60 * 1000);
   logseq.beforeunload(async () => {
-    if (typeof offChanged === "function") offChanged();
+    for (const off of offHooks) if (typeof off === "function") off();
     clearInterval(hourly);
   });
 
