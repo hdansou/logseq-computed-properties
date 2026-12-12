@@ -1,4 +1,4 @@
-import { aggregate, diffValues, type Write } from "./compute";
+import { aggregate, diffValues, type UndoGuard, type Write } from "./compute";
 import { callsFunction, evaluate } from "./expr";
 import type { FormulaRule, RollupRule, Rule } from "./rules";
 import { isDate, startOfDay, toText, typeName, type Value } from "./values";
@@ -19,7 +19,8 @@ export interface GraphPort {
   write(uuid: string, property: PropertyInfo, value: Value): Promise<void>;
 }
 
-export type RuleResult = { text: string; written: number; error: string | null };
+/** `held` counts values left as they are because the user undid the plugin's write; see UndoGuard. */
+export type RuleResult = { text: string; written: number; held: number; error: string | null };
 
 const TYPE_LABELS: Record<string, string> = {
   number: "Number",
@@ -146,15 +147,29 @@ async function rollupWrites(rule: RollupRule, port: GraphPort, target: PropertyI
   return diffValues(current, desired);
 }
 
-async function runRule(rule: Rule, port: GraphPort, now: number): Promise<number> {
+async function runRule(
+  rule: Rule,
+  port: GraphPort,
+  now: number,
+  guard: UndoGuard | undefined,
+): Promise<{ written: number; held: number }> {
   if (rule.tag !== null) await tag(port, rule.tag);
   const target = await property(port, rule.target, WRITABLE);
   const writes =
     rule.kind === "formula"
       ? await formulaWrites(rule, port, target, now)
       : await rollupWrites(rule, port, target);
-  for (const { uuid, value } of writes) await port.write(uuid, target, value);
-  return writes.length;
+  let held = 0;
+  for (const { uuid, value, before } of writes) {
+    const key = `${uuid} ${target.ident}`;
+    if (guard?.undone(key, before, value)) {
+      held++;
+      continue;
+    }
+    await port.write(uuid, target, value);
+    guard?.wrote(key, before, value);
+  }
+  return { written: writes.length - held, held };
 }
 
 /** now() has minute precision: a stored value that changed on every run would never settle. */
@@ -165,13 +180,14 @@ export async function runRules(
   rules: Rule[],
   port: GraphPort,
   now: number = currentMinute(),
+  guard?: UndoGuard,
 ): Promise<RuleResult[]> {
   const results: RuleResult[] = [];
   for (const rule of rules) {
     try {
-      results.push({ text: rule.text, written: await runRule(rule, port, now), error: null });
+      results.push({ text: rule.text, ...(await runRule(rule, port, now, guard)), error: null });
     } catch (err) {
-      results.push({ text: rule.text, written: 0, error: (err as Error).message });
+      results.push({ text: rule.text, written: 0, held: 0, error: (err as Error).message });
     }
   }
   return results;

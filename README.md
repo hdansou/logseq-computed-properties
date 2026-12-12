@@ -2,7 +2,7 @@
 
 A Logseq DB plugin that keeps properties up to date from formulas. Results are stored in ordinary properties, so table views can show, sort, filter and group them.
 
-![A node with computed properties: Renewal, First invoice, Start week and Plan are filled in by formulas](docs/screenshot.png)
+![A table of items: the Total column is computed by the rule Item.Total = Quantity * Unit price](docs/screenshot.png)
 
 ## Install
 
@@ -46,7 +46,7 @@ A formula can sit on the property it computes instead of on the rules page.
 
 ## Formulas
 
-The full reference, with a tested example for every operator and function, is in [docs/functions.md](docs/functions.md). Worked examples that together use every function except `encode` are in [docs/examples.md](docs/examples.md).
+The full reference, with a tested example for every operator and function, is in [docs/functions.md](docs/functions.md). Worked examples that together use every function are in [docs/examples.md](docs/examples.md).
 
 A formula reads other properties of the same node.
 
@@ -107,7 +107,7 @@ To roll up only some of the nodes, compute the filtered value on the source firs
 - A list result can only be stored in a many-valued Text property. Node results (links) are not supported.
 - `name()` gives the stored text of the node. A link inside the name appears as Logseq stores it (`[[` and an internal id `]]`), not as the linked page's title.
 - A computed value that you change by hand is replaced at the next recalculation, without a message. Computed properties are not marked in the app.
-- Undo after a recalculation is not verified: after you undo a change to an input, check that the computed value followed.
+- Undo takes one press for each computed value that followed your edit, then one for the edit itself. Press them without long pauses: after 5 seconds without an undo, the values are computed again.
 - Logseq records a new "updated" time on a node each time one of its computed values changes. A formula with `today()` therefore updates its nodes once a day.
 - A tag that extends another tag does not inherit its rules.
 - Every change recalculates all rules. This is sized for personal graphs.

@@ -1,4 +1,5 @@
 import "@logseq/libs";
+import { createUndoGuard } from "./compute";
 import { type RuleResult, runRules } from "./engine";
 import { createGraph, RULES_PAGE } from "./graph";
 import { blocksByText, type Mark, markStyle, NO_MARKS } from "./marks";
@@ -13,21 +14,27 @@ const EXAMPLE_RULES = [
   "// A formula can also sit on the property itself: open the property's page and add a block such as = Quantity * Unit price",
 ];
 
-type Outcome = { written: number; problems: string[]; style: string };
+type Outcome = { written: number; held: number; problems: string[]; style: string };
+
+/** After an undo of a computed value, wait this long for further undos before computing it again. */
+const UNDO_QUIET_MS = 5000;
 
 async function main() {
   const graph = createGraph(hostSdk);
   let lastProblems = "";
+  const undoGuard = createUndoGuard();
+  let resumeAfterUndo: ReturnType<typeof setTimeout> | undefined;
 
   async function recalculate(): Promise<Outcome> {
     // Checked on every run: the app can switch between file and DB graphs after the plugin starts.
-    if (!(await logseq.App.checkCurrentIsDbGraph())) return { written: 0, problems: [], style: NO_MARKS };
+    if (!(await logseq.App.checkCurrentIsDbGraph()))
+      return { written: 0, held: 0, problems: [], style: NO_MARKS };
     const lines = await graph.ruleLines();
     const formulas = await graph.propertyFormulas();
     const page = parseRules(lines.map(([text]) => text));
     const onProperties = propertyRules(formulas.map(([property, text]) => [property, text]));
     const rules = [...page.rules, ...onProperties.rules];
-    const results = await runRules(rules, graph);
+    const results = await runRules(rules, graph, undefined, undoGuard);
     const failed = [
       ...page.errors,
       ...onProperties.errors,
@@ -40,6 +47,7 @@ async function main() {
     }));
     return {
       written: results.reduce((total, r) => total + r.written, 0),
+      held: results.reduce((total, r) => total + r.held, 0),
       problems: failed.map((f) => `${f.text}: ${"message" in f ? f.message : f.error}`),
       style: markStyle(marks),
     };
@@ -61,11 +69,24 @@ async function main() {
     lastProblems = text;
   }
 
+  /**
+   * The user is undoing: each undo takes back one computed value, then the edit itself. Values stay as
+   * undo left them until no undo has come for a while; then everything is computed again.
+   */
+  function waitForMoreUndos() {
+    clearTimeout(resumeAfterUndo);
+    resumeAfterUndo = setTimeout(() => {
+      undoGuard.clear();
+      runner.trigger();
+    }, UNDO_QUIET_MS);
+  }
+
   const runner = createRunner(
     async () => {
-      const { written, problems, style } = await recalculate();
+      const { written, held, problems, style } = await recalculate();
       showMarks(style);
       await reportProblems(problems);
+      if (held > 0) waitForMoreUndos();
       return written;
     },
     {
@@ -83,6 +104,7 @@ async function main() {
     { key: "computed-properties-recalculate", label: "Computed properties: recalculate" },
     async () => {
       runner.resume();
+      undoGuard.clear();
       const { written, problems, style } = await recalculate();
       showMarks(style);
       lastProblems = problems.join("\n");
@@ -114,6 +136,7 @@ async function main() {
     logseq.App.onRouteChanged(() => runner.trigger()),
     logseq.App.onCurrentGraphChanged(() => {
       lastProblems = "";
+      undoGuard.clear();
       runner.resume();
       runner.trigger();
     }),
@@ -123,6 +146,7 @@ async function main() {
   logseq.beforeunload(async () => {
     for (const off of offHooks) if (typeof off === "function") off();
     clearInterval(hourly);
+    clearTimeout(resumeAfterUndo);
   });
 
   runner.trigger();

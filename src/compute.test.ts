@@ -42,9 +42,9 @@ describe("diffValues", () => {
       ["e", null],
     ]);
     expect(diffValues(current, desired)).toEqual([
-      { uuid: "b", value: 5 },
-      { uuid: "c", value: null },
-      { uuid: "d", value: 4 },
+      { uuid: "b", value: 5, before: 2 },
+      { uuid: "c", value: null, before: 3 },
+      { uuid: "d", value: 4, before: null },
     ]);
   });
   it("compares text, dates and lists by content", () => {
@@ -61,8 +61,8 @@ describe("diffValues", () => {
       ["d", false],
     ]);
     expect(diffValues(current, desired)).toEqual([
-      { uuid: "a", value: "y" },
-      { uuid: "d", value: false },
+      { uuid: "a", value: "y", before: "x" },
+      { uuid: "d", value: false, before: true },
     ]);
   });
 });

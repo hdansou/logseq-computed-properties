@@ -34,6 +34,7 @@ The plugin reads rules from the graph, computes each rule's values, and writes o
 - **One function, one entry.** A formula function is one entry in `FUNCTIONS`, one entry in `reference.ts` (its example is a test), and its name in the README table. Tests fail when any of the three is missing.
 - **Stored results.** The plugin keeps no state of its own. Rules are blocks, results are property values, and problems are shown with CSS only.
 - **Whole recalculation.** Every run recomputes all rules and writes only differences. A run that writes nothing ends the cycle.
+- **Undo.** Logseq puts every plugin write on the undo stack, and plugins are not told that a change is an undo. `compute.ts` remembers each write (`createUndoGuard`); when a stored value is back to what it was before the write while the rule still gives the written value, the engine leaves it. `index.ts` clears the memory after 5 seconds without such a case, and everything is computed again.
 - **Numbers.** Arithmetic keeps full precision; results are cut to 15 significant digits when they are finished, stored or shown.
 
 ## Stored value shapes

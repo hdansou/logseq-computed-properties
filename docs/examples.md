@@ -1,6 +1,6 @@
 # Worked examples
 
-Six small cases that together use every function except `encode`. Each line is a formula on the page of the property named on the left. All of them were computed by the plugin in Logseq-DB: the first five on 2026-11-29 (graph `computed-demo`), the subscription case on 2026-12-12 (graph `computed-ui`). The results shown are the stored values on that day.
+Six small cases that together use every function. Each line is a formula on the page of the property named on the left. All of them were computed by the plugin in Logseq-DB: the first five on 2026-11-29 (graph `computed-demo`), the subscription case on 2026-12-12 (graph `computed-ui`). The results shown are the stored values on that day.
 
 For what each function does, see [functions.md](functions.md).
 
@@ -14,6 +14,7 @@ Items are tagged `Item` and point at their order through a Node property `Order`
 | Size (Text) | `= if(Total > 30, "Large", "Small")` | Large |
 | Label (Text) | `= name() + " (" + Quantity + ")"` | Notebook (10) |
 | Order total (Number) | `= sum(Item.Total via Order)` | 45 + 39 + 25 → 109 |
+| Folder link (URL) | `= "http://mypc:8000/" + encode(name())` | http://mypc:8000/Website%20redesign (checked 2026-12-12 on a node named Website redesign) |
 
 ## Milestones: dates and numbers
 

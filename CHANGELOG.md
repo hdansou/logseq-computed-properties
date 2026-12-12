@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1 - 2026-12-12
+
+### Fixed
+
+- Undo works after a recalculation. Before, each undo took back a computed value and the plugin wrote it again at once, so the edit itself could never be undone. Now a value that undo took back is left alone until 5 seconds pass without another undo.
+
 ## 0.1.0 - 2026-12-12
 
 First release.

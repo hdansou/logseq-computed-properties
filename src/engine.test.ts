@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createUndoGuard } from "./compute";
 import { type GraphPort, runRules } from "./engine";
 import { parseRules, propertyRules } from "./rules";
 import { dateValue, type Value } from "./values";
@@ -43,7 +44,7 @@ function fakeGraph(nodes: Node[], properties: Record<string, string>) {
       else node.props[ident.slice(3)] = value;
     },
   };
-  return { port, writes };
+  return { port, writes, nodes };
 }
 
 const NOW = new Date(2026, 10, 17, 9, 0).getTime();
@@ -318,5 +319,63 @@ describe("URL results", () => {
     const [result] = await run(['Project.Folder = "http://pc:8000/" + encode(name())'], port);
     expect(result?.error).toBeNull();
     expect(writes).toEqual([["a", ":p/Folder", "http://pc:8000/Title%20a"]]);
+  });
+});
+
+describe("a write the user undid", () => {
+  const setup = () =>
+    fakeGraph([{ uuid: "a", tags: ["Purchase"], props: { Quantity: 2, Double: 4 } }], {
+      Quantity: "number",
+      Double: "number",
+    });
+  const rules = parseRules(["Purchase.Double = Quantity * 2"]).rules;
+
+  it("is not written again until the guard is cleared", async () => {
+    const { port, writes, nodes } = setup();
+    const guard = createUndoGuard();
+    (nodes[0] as Node).props["Quantity"] = 5;
+    expect((await runRules(rules, port, NOW, guard))[0]).toMatchObject({ written: 1, held: 0 });
+    expect(writes).toEqual([["a", ":p/Double", 10]]);
+
+    (nodes[0] as Node).props["Double"] = 4; // undo puts the old result back; the input is still 5
+    expect((await runRules(rules, port, NOW, guard))[0]).toMatchObject({ written: 0, held: 1 });
+    expect(writes).toHaveLength(1);
+
+    guard.clear();
+    expect((await runRules(rules, port, NOW, guard))[0]).toMatchObject({ written: 1, held: 0 });
+    expect((nodes[0] as Node).props["Double"]).toBe(10);
+  });
+
+  it("is written again as soon as an input changes", async () => {
+    const { port, nodes } = setup();
+    const guard = createUndoGuard();
+    (nodes[0] as Node).props["Quantity"] = 5;
+    await runRules(rules, port, NOW, guard);
+    (nodes[0] as Node).props["Double"] = 4;
+    (nodes[0] as Node).props["Quantity"] = 6;
+    expect((await runRules(rules, port, NOW, guard))[0]).toMatchObject({ written: 1, held: 0 });
+    expect((nodes[0] as Node).props["Double"]).toBe(12);
+  });
+
+  it("leaves the undo of the input alone: nothing to write, nothing held", async () => {
+    const { port, nodes } = setup();
+    const guard = createUndoGuard();
+    (nodes[0] as Node).props["Quantity"] = 5;
+    await runRules(rules, port, NOW, guard);
+    (nodes[0] as Node).props["Double"] = 4;
+    await runRules(rules, port, NOW, guard);
+    (nodes[0] as Node).props["Quantity"] = 2;
+    expect((await runRules(rules, port, NOW, guard))[0]).toMatchObject({ written: 0, held: 0 });
+  });
+
+  it("treats a removed result the same way", async () => {
+    const { port, nodes } = fakeGraph([{ uuid: "a", tags: ["Purchase"], props: { Quantity: 2 } }], {
+      Quantity: "number",
+      Double: "number",
+    });
+    const guard = createUndoGuard();
+    await runRules(rules, port, NOW, guard);
+    delete (nodes[0] as Node).props["Double"];
+    expect((await runRules(rules, port, NOW, guard))[0]).toMatchObject({ written: 0, held: 1 });
   });
 });
