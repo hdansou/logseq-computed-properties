@@ -2,6 +2,8 @@
 
 A Logseq DB plugin that keeps properties up to date from formulas. Results are stored in ordinary properties, so table views can show, sort, filter and group them.
 
+![A node with computed properties: Renewal, First invoice, Start week and Plan are filled in by formulas](docs/screenshot.png)
+
 ## Install
 
 - **From the marketplace:** open *Plugins*, then *Marketplace*, and search for *Computed Properties*.
@@ -44,7 +46,7 @@ A formula can sit on the property it computes instead of on the rules page.
 
 ## Formulas
 
-The full reference, with a tested example for every operator and function, is in [docs/functions.md](docs/functions.md). Worked examples are in [docs/examples.md](docs/examples.md).
+The full reference, with a tested example for every operator and function, is in [docs/functions.md](docs/functions.md). Worked examples that together use every function except `encode` are in [docs/examples.md](docs/examples.md).
 
 A formula reads other properties of the same node.
 

@@ -1,6 +1,6 @@
 # Worked examples
 
-Five small cases that together use every function. Each line is a formula on the page of the property named on the left. All of them were computed by the plugin in Logseq-DB on 2026-11-29 (graph `computed-demo`); the results shown are the stored values on that day.
+Six small cases that together use every function except `encode`. Each line is a formula on the page of the property named on the left. All of them were computed by the plugin in Logseq-DB: the first five on 2026-11-29 (graph `computed-demo`), the subscription case on 2026-12-12 (graph `computed-ui`). The results shown are the stored values on that day.
 
 For what each function does, see [functions.md](functions.md).
 
@@ -75,6 +75,28 @@ Inputs: `Price` and `Cost` (Number). The example row costs 21 and sells for 39.
 | Whole price (Number) | `= floor(Price)` | 39 |
 | Difference (Number) | `= abs(Cost - Price)` | 18 |
 | Tier (Text) | `= if(Price >= 100, "Premium", if(Price >= 20, "Standard", "Budget"))` | Standard |
+
+## Subscriptions: months, weeks and codes
+
+Inputs: `Code` and `Seats` (Text), `Started` (Date), `Monthly fee` and `Fee in two years` (Number). The example row is `SUB-0042`, started 31 January 2026, with 3 seats at 12.5 a month and an expected fee of 13.78 in two years.
+
+| Property (type) | Formula | Example result |
+|---|---|---|
+| Renewal (Date) | `= addmonths(Started, 12)` | Jan 31st, 2027 |
+| First invoice (Date) | `= addmonths(Started, 1)` | Feb 28th, 2026 |
+| Months active (Number) | `= monthsbetween(Started, today())` | 10 |
+| Years active (Number) | `= yearsbetween(Started, today())` | 0 |
+| Start week (Text) | `= "W" + week(Started) + ", day " + weekday(Started)` | W5, day 6 |
+| Minutes today (Number) | `= hour(now()) * 60 + minute(now()) + 0 * [Monthly fee]` | 310 (at 05:10) |
+| Sequence (Number) | `= number(slice(Code, 4))` | 42 |
+| Is subscription (Checkbox) | `= startswith(Code, "SUB") && !endswith(Code, "X")` | checked |
+| Yearly cost (Number) | `= [Monthly fee] * 12 * number(Seats)` | 450 |
+| Three-year cost (Number) | `= round(sum([Yearly cost], [Yearly cost] * 1.05, [Yearly cost] * pow(1.05, 2)), 2)` | 1418.63 |
+| Typical year (Number) | `= round(avg([Yearly cost], [Yearly cost] * 1.05, [Yearly cost] * pow(1.05, 2)), 2)` | 472.88 |
+| Plan (Text) | `= ifs([Monthly fee] >= 50, "Team", [Monthly fee] >= 10, "Plus", "Free")` | Plus |
+| Yearly rise (Number) | `= round((sqrt([Fee in two years] / [Monthly fee]) - 1) * 100, 1)` | 5 |
+
+`Minutes today` multiplies an input by zero because a formula on a property needs at least one input property to know which nodes it applies to.
 
 ## Things the examples show
 

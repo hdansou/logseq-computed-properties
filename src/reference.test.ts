@@ -21,6 +21,12 @@ describe("function reference", () => {
     expect(Object.keys(FUNCTIONS).filter((name) => !readme.includes(`\`${name}\``))).toEqual([]);
   });
 
+  it("docs/examples.md uses every function that was checked in the app", () => {
+    const examples = readFileSync("docs/examples.md", "utf8");
+    // encode() and URL results have unit tests only; add a row once they are checked in the app.
+    expect(Object.keys(FUNCTIONS).filter((name) => !examples.includes(`${name}(`))).toEqual(["encode"]);
+  });
+
   it("docs/functions.md is up to date (run `bun run docs`)", () => {
     expect(readFileSync("docs/functions.md", "utf8")).toBe(renderReference());
   });
