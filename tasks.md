@@ -27,11 +27,12 @@ Scope: REQUIREMENTS.md. Each task is done when its test passes and, for T6 onwar
 - [x] T17 Security audit and fixes, 0.1.2 (2026-12-12, `src/security.test.ts`): quadratic number patterns made linear and formula length capped (a 200000-digit rule took 37 s to parse), text results capped at 100000 characters, name lookups ignore object members such as `constructor`, marks accept only block ids and cut messages at 300 characters, workflow actions pinned by commit. Found sound: CSS escaping (the host inserts styles as text), notifications (plain text unless they start with `[:`), no eval, no network, no secrets. Hostile titles and messages were then run in the app on computed-rel (2026-12-12): a tag titled `Ha"ck\tag` and a property titled `Pri"ce \n (x) ?b :uuid` computed Total 42 and a Label; rules built to break out of a query or of the CSS became reported problems; a message holding `</style><img onerror=…>"}body{display:none}` stayed text in the mark and in the notification, no element was created and the page kept its layout
 - [x] T18 Web app check (2026-12-12): the 0.1.2 production build, served from localhost and registered in app.logseq.com on its demo graph, loaded and ran. Both palette commands worked, `Item.Total = Quantity * Price` and `Item.Size = if(Total > 30, "Large", "Small")` stored 13.5/39/25 and Small/Large/Small, a changed Quantity gave 45 and Large, and a broken rule showed its mark and message. The browser's local-network check had to be disabled for the localhost frame (a test-setup matter; a marketplace install does not load from localhost). Not covered there: undo, rollups, formulas on a property page
 - [x] T19 Version 1.0.0 for the marketplace listing (2026-12-12): no code change since 0.1.2; README and manifest state web support
+- [x] T20 Open items from the web check closed (2026-12-14, the 1.0.0 production build registered in app.logseq.com on its demo graph):
+  - Rollups: `Order.Sum = sum(Item.Total via Belongs)` and `Order.Count = count(Item via Belongs)` stored 52.5 and 2 on one order, 25 and 1 on the other
+  - Formula on a property page: `= Quantity * 2` on the page of `Double` stored 6, 2 and 4
+  - Undo with keys pressed in the page: edit 3 → 10 gave Total 45, Double 20, Sum 84; four presses of ⌘Z took back Double, Sum, Total and then the edit, and the values stayed after the quiet time; redo restored 10/45/20/84. A press beyond the edit changes Quantity again, with or without rules (the app's own behavior)
+  - Post drafts written again in `docs/posts.md` (not tracked), with 53 functions
 
 Open:
-- Repo made public 2026-12-12; listing PR logseq/marketplace#988 open. After it merges: install from the marketplace once and check the plugin runs (not possible before)
-- The post drafts said 37 functions (it is 53); their sources are no longer on disk. The teaser video caption was corrected to 53 on 2026-12-12
-- Undo was not tried with a physical keyboard (the screen was locked during the check)
-- Repo is private; making it public and the marketplace PR need the owner's go-ahead
-
-Later (not in 0.1.0): rollups inside formulas, node (link) results, created/updated as formula inputs, linked page titles inside name(), grouped report block, tag inheritance, running balance.
+- Listing PR logseq/marketplace#988 is open. After it merges: install from the marketplace once and check the plugin runs (not possible before)
+- Undo in the desktop app was checked with keys sent through the page, not through the operating system. A try on 2026-12-14 could not run: the plugin was turned off in the app settings. The operating-system ⌘Z did take back a plain edit there
