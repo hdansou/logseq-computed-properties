@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1 - 2026-12-15
+
+### Fixed
+
+- A new Text or URL result no longer leaves the old value behind as a hidden block under the node. Logseq adds a value block on each plugin write of a new text; the plugin now changes the existing value block in place, as a hand edit does.
+- `Computed properties: recalculate` removes the hidden value blocks that earlier versions left behind, for the properties that have a rule or a formula, and reports how many. A hidden block that has children is kept.
+
 ## 1.0.0 - 2026-12-12
 
 First release listed on the Logseq marketplace. From this version on, the rule syntax, the function names and the rules page title are stable: a change that breaks them needs a new major version.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createUndoGuard } from "./compute";
-import { type GraphPort, runRules } from "./engine";
+import { cleanLeftovers, type GraphPort, runRules } from "./engine";
 import { parseRules, propertyRules } from "./rules";
 import { dateValue, type Value } from "./values";
 
@@ -42,6 +42,9 @@ function fakeGraph(nodes: Node[], properties: Record<string, string>) {
       const node = nodes.find((n) => n.uuid === uuid) as Node;
       if (value === null) delete node.props[ident.slice(3)];
       else node.props[ident.slice(3)] = value;
+    },
+    async removeLeftovers() {
+      return 0;
     },
   };
   return { port, writes, nodes };
@@ -377,5 +380,25 @@ describe("a write the user undid", () => {
     await runRules(rules, port, NOW, guard);
     delete (nodes[0] as Node).props["Double"];
     expect((await runRules(rules, port, NOW, guard))[0]).toMatchObject({ written: 0, held: 1 });
+  });
+});
+
+describe("cleanLeftovers", () => {
+  it("cleans each Text or URL target once and skips other types and unknown properties", async () => {
+    const { port } = fakeGraph([], { Size: "default", Folder: "url", Total: "number" });
+    const cleaned: string[] = [];
+    port.removeLeftovers = async ({ ident }) => {
+      cleaned.push(ident);
+      return 2;
+    };
+    const { rules } = parseRules([
+      'Item.Size = "a"',
+      'Other.Size = "b"',
+      'Item.Folder = "http://x"',
+      "Item.Total = 1",
+      'Item.Missing = "c"',
+    ]);
+    expect(await cleanLeftovers(rules, port)).toBe(4);
+    expect(cleaned).toEqual([":p/Size", ":p/Folder"]);
   });
 });

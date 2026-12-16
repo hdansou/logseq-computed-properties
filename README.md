@@ -99,6 +99,7 @@ To roll up only some of the nodes, compute the filtered value on the source firs
 ## When values are recalculated
 
 - When the graph changes, when you navigate, once an hour, and when you run `Computed properties: recalculate`.
+- Versions before 1.0.1 left a hidden block under the node each time a Text or URL result changed. Run `Computed properties: recalculate` once to remove them. It removes them only for properties that have a rule or a formula, and keeps a hidden block that has children.
 - Only on devices where the plugin runs. A change made on mobile is picked up the next time the graph is open on desktop.
 
 ## Shared graphs

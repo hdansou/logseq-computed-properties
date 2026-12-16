@@ -17,6 +17,8 @@ export interface GraphPort {
   names(tag: string | null, property: PropertyInfo | null): Promise<Array<[string, string]>>;
   links(tag: string, property: PropertyInfo): Promise<Array<[string, string]>>;
   write(uuid: string, property: PropertyInfo, value: Value): Promise<void>;
+  /** Removes value blocks of the property that no node points to; gives how many. See graph.ts. */
+  removeLeftovers(property: PropertyInfo): Promise<number>;
 }
 
 /** `held` counts values left as they are because the user undid the plugin's write; see UndoGuard. */
@@ -33,6 +35,8 @@ const TYPE_LABELS: Record<string, string> = {
 };
 const READABLE = Object.keys(TYPE_LABELS);
 const WRITABLE = ["number", "default", "url", "checkbox", "date", "datetime"];
+/** Types whose value is a block under the node. */
+export const BLOCK_VALUED = ["default", "url"];
 
 async function property(port: GraphPort, title: string, types: string[]): Promise<PropertyInfo> {
   const found = await port.properties(title);
@@ -192,4 +196,18 @@ export async function runRules(
     }
   }
   return results;
+}
+
+/**
+ * Versions before 1.0.1 left the old value block behind on every new Text or URL result.
+ * Removes those for the targets of the given rules; gives how many were removed.
+ */
+export async function cleanLeftovers(rules: Rule[], port: GraphPort): Promise<number> {
+  let removed = 0;
+  for (const title of new Set(rules.map((rule) => rule.target))) {
+    const [target, ...others] = await port.properties(title);
+    if (!target || others.length > 0 || !BLOCK_VALUED.includes(target.type)) continue;
+    removed += await port.removeLeftovers(target);
+  }
+  return removed;
 }

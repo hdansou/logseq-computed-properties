@@ -21,6 +21,12 @@ function sdk(answers: Array<[RegExp, unknown[]]>) {
       async removeProperty(...args) {
         calls.push(["remove", ...args]);
       },
+      async updateBlock(...args) {
+        calls.push(["update", ...args]);
+      },
+      async removeBlock(...args) {
+        calls.push(["removeBlock", ...args]);
+      },
       async createJournal(day) {
         calls.push(["journal", day]);
         answers.push([/:block\/journal-day 20261225/, [[77]]]);
@@ -179,5 +185,48 @@ describe("createGraph", () => {
     expect(await port.names(null, prop("number"))).toEqual([["u1", "Notebook"]]);
     expect(queries[0]).toContain('"Item"');
     expect(queries[1]).toContain(":user.property/P-x");
+  });
+
+  describe("a Text or URL result", () => {
+    const U = "63211ada-94a4-4e3d-bc0c-78b33e1bc06e";
+    it("is written into the node's own value block, as a hand edit does", async () => {
+      for (const type of ["default", "url"]) {
+        const { port, calls, queries } = sdk([[/:block\/parent \?n/, [["value-1"]]]]);
+        await port.write(U, prop(type), "new text");
+        expect(calls).toEqual([["update", "value-1", "new text"]]);
+        // Only a value block that belongs to this node: a shared choice must not be renamed.
+        expect(queries[0]).toContain(":logseq.property/created-from-property");
+        expect(queries[0]).toContain("(not [?v :block/closed-value-property _])");
+      }
+    });
+
+    it("is set as a property when the node has no value block yet", async () => {
+      const { port, calls } = sdk([]);
+      await port.write(U, prop("default"), "first");
+      expect(calls).toEqual([["set", U, ":user.property/P-x", "first"]]);
+    });
+
+    it("does not look for a value block for other types or for lists", async () => {
+      const { port, calls, queries } = sdk([[/:block\/parent \?n/, [["value-1"]]]]);
+      await port.write(U, prop("number"), 3);
+      await port.write(U, prop("default", true), ["a"]);
+      expect(queries).toEqual([]);
+      expect(calls.map(([kind]) => kind)).toEqual(["set", "remove", "set"]);
+    });
+  });
+
+  describe("removeLeftovers", () => {
+    it("removes value blocks of the property that no node points to, and counts them", async () => {
+      const { port, calls, queries } = sdk([[/created-from-property/, [["old-1"], ["old-2"]]]]);
+      expect(await port.removeLeftovers(prop("default"))).toBe(2);
+      expect(calls).toEqual([
+        ["removeBlock", "old-1"],
+        ["removeBlock", "old-2"],
+      ]);
+      expect(queries[0]).toContain("(not [?n :user.property/P-x ?v])");
+      // A block with children may hold something the user put there.
+      expect(queries[0]).toContain("(not [_ :block/parent ?v])");
+      expect(queries[0]).toContain("(not [?v :block/closed-value-property _])");
+    });
   });
 });

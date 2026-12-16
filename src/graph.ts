@@ -1,4 +1,4 @@
-import type { GraphPort, PropertyInfo } from "./engine";
+import { BLOCK_VALUED, type GraphPort, type PropertyInfo } from "./engine";
 import { dateValue, formatDate, isDate, type Value } from "./values";
 
 export const RULES_PAGE = "Plugin settings: Computed properties";
@@ -8,6 +8,9 @@ export interface HostSdk {
   query(text: string): Promise<unknown[]>;
   setProperty(uuid: string, ident: string, value: unknown): Promise<unknown>;
   removeProperty(uuid: string, ident: string): Promise<unknown>;
+  /** Replaces the text of a block. */
+  updateBlock(uuid: string, text: string): Promise<unknown>;
+  removeBlock(uuid: string): Promise<unknown>;
   /** Creates the journal page for a local date-time string such as 2026-12-25T12:00:00. */
   createJournal(localNoon: string): Promise<unknown>;
 }
@@ -31,6 +34,13 @@ const tagged = (tag: string) =>
 /** Clauses about ?b, limited to a tag when one is given. Recycled nodes are left out either way. */
 const scoped = (tag: string | null, clauses: string) =>
   tag === null ? `${clauses} ${NOT_RECYCLED("?b")}` : `${tagged(tag)} ${clauses}`;
+
+/**
+ * A Text or URL value is a block under its node (?v under ?n). A choice of a property with fixed
+ * choices is shared between nodes and is not such a block.
+ */
+const OWN_VALUE =
+  "[?v :block/parent ?n] [?v :logseq.property/created-from-property _] (not [?v :block/closed-value-property _])";
 
 /** Checkbox and DateTime values sit on the node itself. Every other type points at an entity. */
 const SCALAR_TYPES = ["checkbox", "datetime"];
@@ -123,8 +133,27 @@ export function createGraph(sdk: HostSdk): Graph {
       // Writing a list adds to the stored values, so a many-valued property is cleared first.
       if (value === null || property.many) await sdk.removeProperty(uuid, property.ident);
       if (value === null || (Array.isArray(value) && value.length === 0)) return;
+      // Setting a new Text or URL value makes Logseq add a value block and keep the old one as a hidden
+      // child of the node (checked 2026-12-15). A hand edit changes the block in place; so does this.
+      if (typeof value === "string" && !property.many && BLOCK_VALUED.includes(property.type)) {
+        const [own] = await rows(
+          `[:find ?vu :where [?n :block/uuid #uuid ${str(uuid)}] [?n ${keyword(property.ident)} ?v] ${OWN_VALUE} [?v :block/uuid ?vu]]`,
+        );
+        if (own) {
+          await sdk.updateBlock(String(own[0]), value);
+          return;
+        }
+      }
       const stored = property.type === "date" ? await journalId(value) : isDate(value) ? value.ms : value;
       await sdk.setProperty(uuid, property.ident, stored);
+    },
+    async removeLeftovers(property) {
+      const ident = keyword(property.ident);
+      const found = await rows(
+        `[:find ?vu :where [?p :db/ident ${ident}] [?v :logseq.property/created-from-property ?p] ${OWN_VALUE} (not [?n ${ident} ?v]) (not [_ :block/parent ?v]) [?v :block/uuid ?vu]]`,
+      );
+      for (const [uuid] of found) await sdk.removeBlock(String(uuid));
+      return found.length;
     },
     async propertyFormulas() {
       const found = await rows(
