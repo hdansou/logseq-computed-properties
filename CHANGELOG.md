@@ -14,6 +14,7 @@ Measured in app.logseq.com with two formulas and two rollups, after one number w
 | --- | --- | --- | --- | --- | --- |
 | 200 | 0.2 s | 0.12 s | 0.3 s | 0.12 to 0.17 s | 60, now 23 |
 | 1,000 | 0.6 s | 0.10 to 0.14 s | 0.75 s | 0.17 to 0.22 s | 60, now 23 |
+| 3,000 | 1.85 s | 0.22 to 0.28 s | 2.3 s | 0.30 to 0.45 s | 60, now 22 |
 
 ## 1.0.2 - 2026-12-17
 
