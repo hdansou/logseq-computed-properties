@@ -230,3 +230,35 @@ describe("createGraph", () => {
     });
   });
 });
+
+describe("plainBlocks", () => {
+  const A = "6b23c583-dbbe-49b9-98ba-0a2e23b24da8";
+  const B = "6b23c582-4f3e-41fa-9052-d02e19cf0dd2";
+  const used: PropertyInfo[] = [
+    { ident: ":user.property/Quantity-a", type: "number", many: false },
+    { ident: ":user.property/Belongs-b", type: "node", many: false },
+  ];
+
+  it("is true when every block is ordinary", async () => {
+    const { port, queries } = sdk([[/:block\/uuid/, [[A], [B]]]]);
+    expect(await port.plainBlocks([A, B], used)).toBe(true);
+    const [query = ""] = queries;
+    expect(query).toContain(`(or [?b :block/uuid #uuid "${A}"] [?b :block/uuid #uuid "${B}"])`);
+    // tags other than Page and Journal, property values, the rules page and property pages
+    expect(query).toContain(":logseq.class/Page");
+    expect(query).toContain(":logseq.class/Journal");
+    expect(query).toContain("(not [?b :logseq.property/created-from-property _])");
+    expect(query).toContain(JSON.stringify(RULES_PAGE));
+    expect(query).toContain("[?pg :logseq.property/type _]");
+    // the rules' properties, and a node that a rule's Node property points to
+    expect(query).toContain("(not [?b :user.property/Quantity-a _])");
+    expect(query).toContain("(not [?b :user.property/Belongs-b _])");
+    expect(query).toContain("(not [_ :user.property/Belongs-b ?b])");
+    expect(query).not.toContain("(not [_ :user.property/Quantity-a ?b])");
+  });
+
+  it("is false when a block is not ordinary or is gone", async () => {
+    const { port } = sdk([[/:block\/uuid/, [[A]]]]);
+    expect(await port.plainBlocks([A, B], used)).toBe(false);
+  });
+});

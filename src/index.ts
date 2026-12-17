@@ -1,6 +1,7 @@
 import "@logseq/libs";
+import { blocksToCheck, type ChangeEvent } from "./changes";
 import { createUndoGuard } from "./compute";
-import { cleanLeftovers, type RuleResult, runRules } from "./engine";
+import { cachedPort, cleanLeftovers, type PropertyInfo, type RuleResult, runRules } from "./engine";
 import { createGraph, RULES_PAGE } from "./graph";
 import { blocksByText, type Mark, markStyle, NO_MARKS } from "./marks";
 import { parseRules, propertyRules, type RuleError } from "./rules";
@@ -18,12 +19,19 @@ type Outcome = { written: number; held: number; cleaned: number; problems: strin
 
 /** After an undo of a computed value, wait this long for further undos before computing it again. */
 const UNDO_QUIET_MS = 5000;
+/** A page change starts a pass when the last one is older than this: it catches a change the app did not report. */
+const STALE_MS = 5 * 60 * 1000;
 
 async function main() {
   const graph = createGraph(hostSdk);
   let lastProblems = "";
   const undoGuard = createUndoGuard();
   let resumeAfterUndo: ReturnType<typeof setTimeout> | undefined;
+  /** The properties the rules asked for in the last pass; null until a pass has run on this graph. */
+  let used: PropertyInfo[] | null = null;
+  let lastPassAt = 0;
+  /** Problems found while a block was being typed wait for the next page change. */
+  let unreported = false;
 
   /** `clean` also removes value blocks left behind by versions before 1.0.1; only the command asks for it. */
   async function recalculate(clean = false): Promise<Outcome> {
@@ -35,7 +43,10 @@ async function main() {
     const page = parseRules(lines.map(([text]) => text));
     const onProperties = propertyRules(formulas.map(([property, text]) => [property, text]));
     const rules = [...page.rules, ...onProperties.rules];
-    const results = await runRules(rules, graph, undefined, undoGuard);
+    const port = cachedPort(graph);
+    const results = await runRules(rules, port, undefined, undoGuard);
+    used = port.seen();
+    lastPassAt = Date.now();
     const cleaned = clean ? await cleanLeftovers(rules, graph) : 0;
     const failed = [
       ...page.errors,
@@ -65,7 +76,8 @@ async function main() {
 
   /** Background runs speak up only when the problems change, and never while a block is being typed. */
   async function reportProblems(problems: string[]) {
-    if (await logseq.Editor.checkEditing()) return;
+    unreported = Boolean(await logseq.Editor.checkEditing());
+    if (unreported) return;
     const text = problems.join("\n");
     if (text && text !== lastProblems)
       logseq.UI.showMsg(`Computed properties\n${text}`, "warning", { timeout: 10000 });
@@ -135,11 +147,27 @@ async function main() {
     },
   );
 
+  /** Text typed in ordinary blocks cannot change a result; see changes.ts. In doubt, the answer is yes. */
+  async function touchesRules(event: ChangeEvent): Promise<boolean> {
+    const uuids = used && blocksToCheck(event);
+    if (!used || !uuids) return true;
+    try {
+      return !(await graph.plainBlocks(uuids, used));
+    } catch {
+      return true;
+    }
+  }
+
   const offHooks: unknown[] = [
-    logseq.DB.onChanged(() => runner.trigger()),
+    logseq.DB.onChanged(async (event) => {
+      if (await touchesRules(event as ChangeEvent)) runner.trigger();
+    }),
     // Leaving the rules page is when a half-typed rule is finished: run again so its problems are reported.
-    logseq.App.onRouteChanged(() => runner.trigger()),
+    logseq.App.onRouteChanged(() => {
+      if (unreported || Date.now() - lastPassAt > STALE_MS) runner.trigger();
+    }),
     logseq.App.onCurrentGraphChanged(() => {
+      used = null;
       lastProblems = "";
       undoGuard.clear();
       runner.resume();

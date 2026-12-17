@@ -24,7 +24,7 @@ Rules live on the page `Plugin settings: Computed properties`, one rule per top-
 2. A formula result is removed when it is empty (a missing input that the formula does not handle, or a zero divisor).
 3. A rollup target with no source nodes gets 0 for `sum` and `count`, and no value for `avg`, `min`, `max`.
 4. Only changed values are written.
-5. Rules are recalculated when the graph changes, on navigation, hourly, when the graph opens, and on the command `Computed properties: recalculate`.
+5. Rules are recalculated when the graph changes in a way a rule can depend on, hourly, when the graph opens, and on the command `Computed properties: recalculate`. Text typed in an ordinary block (no tag, none of the rules' properties, not linked to by a rule's Node property) starts no recalculation. A navigation recalculates when the last recalculation is older than five minutes.
 6. A rule that cannot be resolved (unknown tag or property, wrong type, self reference) is skipped and reported; other rules still run.
 7. Nodes in the recycle bin are not counted.
 

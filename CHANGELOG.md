@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.2 - 2026-12-17
+
+### Changed
+
+- Typing no longer keeps the database busy. Until now every change in the graph, and every change of page, recalculated all rules. Text typed in an ordinary block now starts no recalculation: a block with no tag and none of the properties the rules use. Measured in app.logseq.com with 60 items and six rules: typing one sentence took 45 queries before and takes 1 now; going to another page and back took 90 and takes none.
+- A change that a rule can depend on recalculates as before: a property value, a tag, a deleted block, the name of a tagged node or of a node that a rule reads through a Node property, a rule or a formula.
+- Within one recalculation, each lookup is made once and shared by the rules.
+- Changing page recalculates only when a problem waits to be shown or the last recalculation is more than five minutes old.
+
 ## 1.0.1 - 2026-12-15
 
 ### Fixed

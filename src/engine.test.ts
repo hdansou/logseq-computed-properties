@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createUndoGuard } from "./compute";
-import { cleanLeftovers, type GraphPort, runRules } from "./engine";
+import { cachedPort, cleanLeftovers, type GraphPort, runRules } from "./engine";
 import { parseRules, propertyRules } from "./rules";
 import { dateValue, type Value } from "./values";
 
@@ -400,5 +400,57 @@ describe("cleanLeftovers", () => {
     ]);
     expect(await cleanLeftovers(rules, port)).toBe(4);
     expect(cleaned).toEqual([":p/Size", ":p/Folder"]);
+  });
+});
+
+describe("cachedPort", () => {
+  const properties = { Quantity: "number", Price: "number", Total: "number", Size: "default" };
+  const lines = ["Item.Total = Quantity * Price", 'Item.Size = if(Total > 30, "Large", "Small")'];
+  const nodes = (): Node[] => [{ uuid: "a", tags: ["Item"], props: { Quantity: 10, Price: 4.5 } }];
+
+  function counted(port: GraphPort) {
+    const calls: string[] = [];
+    const wrapped = { ...port };
+    for (const name of ["properties", "tagCount", "nodes", "values", "names", "links"] as const) {
+      const inner = port[name] as (...args: unknown[]) => Promise<unknown>;
+      (wrapped[name] as unknown) = (...args: unknown[]) => {
+        calls.push(`${name} ${JSON.stringify(args)}`);
+        return inner(...args);
+      };
+    }
+    return { port: wrapped, calls };
+  }
+
+  it("asks the graph once for each lookup, and again for a property after a write to it", async () => {
+    const graph = fakeGraph(nodes(), properties);
+    const { port, calls } = counted(graph.port);
+    await run(lines, cachedPort(port));
+    expect(graph.nodes[0]?.props).toMatchObject({ Total: 45, Size: "Large" });
+    const count = (start: string) => calls.filter((call) => call.startsWith(start)).length;
+    expect(count("tagCount")).toBe(1);
+    expect(count("nodes")).toBe(1);
+    expect(count('properties ["Total"]')).toBe(1);
+    // read before the first rule wrote it, and again by the second rule
+    expect(count('values ["Item",{"ident":":p/Total"')).toBe(2);
+    expect(count('values ["Item",{"ident":":p/Quantity"')).toBe(1);
+  });
+
+  it("gives the same results as the graph itself", async () => {
+    const plain = fakeGraph(nodes(), properties);
+    const cached = fakeGraph(nodes(), properties);
+    await run(lines, plain.port);
+    await run(lines, cachedPort(cached.port));
+    expect(cached.writes).toEqual(plain.writes);
+  });
+
+  it("lists the properties the rules asked for", async () => {
+    const port = cachedPort(fakeGraph(nodes(), properties).port);
+    await run(lines, port);
+    expect(
+      port
+        .seen()
+        .map((info) => info.ident)
+        .sort(),
+    ).toEqual([":p/Price", ":p/Quantity", ":p/Size", ":p/Total"]);
   });
 });

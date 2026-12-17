@@ -20,6 +20,12 @@ export type Graph = GraphPort & {
   ruleLines(): Promise<Array<[text: string, block: string]>>;
   /** Property title, block text and block uuid for every block on a property's page that starts with =. */
   propertyFormulas(): Promise<Array<[property: string, text: string, block: string]>>;
+  /**
+   * True when every block is ordinary, so that its text cannot matter to a rule: no tag other than
+   * Page or Journal, none of the given properties, no rule's Node property pointing to it, not a
+   * property value, not on the rules page or a property's page. `used` are the rules' properties.
+   */
+  plainBlocks(uuids: string[], used: PropertyInfo[]): Promise<boolean>;
 };
 
 const str = (text: string) => JSON.stringify(text);
@@ -154,6 +160,16 @@ export function createGraph(sdk: HostSdk): Graph {
       );
       for (const [uuid] of found) await sdk.removeBlock(String(uuid));
       return found.length;
+    },
+    async plainBlocks(uuids, used) {
+      const own = used.map((info) => `(not [?b ${keyword(info.ident)} _])`);
+      const linked = used
+        .filter((info) => info.type === "node")
+        .map((info) => `(not [_ ${keyword(info.ident)} ?b])`);
+      const found = await rows(
+        `[:find ?u :where (or ${uuids.map((uuid) => `[?b :block/uuid #uuid ${str(uuid)}]`).join(" ")}) [?b :block/uuid ?u] (not-join [?b] [?b :block/tags ?t] (not [?t :db/ident :logseq.class/Page]) (not [?t :db/ident :logseq.class/Journal])) (not [?b :logseq.property/created-from-property _]) (not-join [?b] [?b :block/page ?pg] [?pg :logseq.property/type _]) (not-join [?b] [?b :block/page ?pg] [?pg :block/title ${str(RULES_PAGE)}]) ${[...own, ...linked].join(" ")}]`,
+      );
+      return found.length === uuids.length;
     },
     async propertyFormulas() {
       const found = await rows(

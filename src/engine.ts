@@ -177,6 +177,39 @@ async function runRule(
   return { written: writes.length - held, held };
 }
 
+/**
+ * A port that asks the graph once for each lookup: rules share tags and inputs. Made for one pass.
+ * A write drops what was read of that property. `seen` lists the properties the rules asked for.
+ */
+export function cachedPort(port: GraphPort): GraphPort & { seen(): PropertyInfo[] } {
+  const cache = new Map<string, Promise<unknown>>();
+  const seen = new Map<string, PropertyInfo>();
+  function once<T>(load: () => Promise<T>, name: string, ident = "", tag: string | null = null): Promise<T> {
+    const key = JSON.stringify([ident, name, tag]);
+    if (!cache.has(key)) cache.set(key, load());
+    return cache.get(key) as Promise<T>;
+  }
+  return {
+    async properties(title) {
+      const found = await once(() => port.properties(title), "properties", "", title);
+      for (const info of found) seen.set(info.ident, info);
+      return found;
+    },
+    tagCount: (title) => once(() => port.tagCount(title), "tagCount", "", title),
+    nodes: (tag) => once(() => port.nodes(tag), "nodes", "", tag),
+    values: (tag, property) => once(() => port.values(tag, property), "values", property.ident, tag),
+    names: (tag, property) => once(() => port.names(tag, property), "names", property?.ident, tag),
+    links: (tag, property) => once(() => port.links(tag, property), "links", property.ident, tag),
+    async write(uuid, property, value) {
+      const prefix = `[${JSON.stringify(property.ident)},`;
+      for (const key of cache.keys()) if (key.startsWith(prefix)) cache.delete(key);
+      await port.write(uuid, property, value);
+    },
+    removeLeftovers: (property) => port.removeLeftovers(property),
+    seen: () => [...seen.values()],
+  };
+}
+
 /** now() has minute precision: a stored value that changed on every run would never settle. */
 export const currentMinute = () => Math.floor(Date.now() / 60000) * 60000;
 
