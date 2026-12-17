@@ -45,7 +45,7 @@ Performance (reported 2026-12-15, choice of 2026-12-17: quick relief first, then
   - The eleven change kinds of T22 again, and undo: four presses of ⌘Z took back Double, Sum, Total and the edit, the values stayed, redo restored them
   - Time after one number edit, four rules: 0.12 s at 200 items and 0.10 to 0.14 s at 1,000 (1.0.0: 0.2 s and 0.6 s); the rollup after 0.12 to 0.22 s (0.3 s and 0.75 s); 23 queries (60)
   - Not checked: the desktop app (the plugin is turned off in the app settings there), 3,000 items (the run was still building its graph at release time), a host that does not report deleted blocks (such a delete starts a full pass by design)
+- [x] T24 Marketplace install check (2026-12-17): the listing PR logseq/marketplace#988 was merged on 2026-12-17. In app.logseq.com, in a new browser profile, *Plugins → Marketplace*, search "Computed Properties", *Install*: version 1.1.0 loaded from the marketplace's own host, `Computed properties: open rules` made the rules page, `Item.Total = Quantity * Price` stored 13.5, and 45 after Quantity changed to 10. Not checked: a marketplace install in the desktop app
 
 Open:
-- Listing PR logseq/marketplace#988 is open. After it merges: install from the marketplace once and check the plugin runs (not possible before)
 - Undo in the desktop app was checked with keys sent through the page, not through the operating system. A try on 2026-12-14 could not run: the plugin was turned off in the app settings. The operating-system ⌘Z did take back a plain edit there
