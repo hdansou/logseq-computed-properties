@@ -91,7 +91,7 @@ describe("createGraph", () => {
     ]);
     expect(await scalar.port.values("T", prop("checkbox"))).toEqual([["u1", true]]);
     expect(await scalar.port.values("T", prop("datetime"))).toEqual([["u2", dateValue(1794900000000, true)]]);
-    expect(scalar.queries[0]).not.toContain("get-else");
+    expect(scalar.queries[0]).not.toContain(":logseq.property/value");
   });
 
   it("counts a missing tag as zero", async () => {
@@ -180,7 +180,7 @@ describe("createGraph", () => {
   });
 
   it("reads node names by tag or by property", async () => {
-    const { port, queries } = sdk([[/:block\/title \?name/, [["u1", "Notebook"]]]]);
+    const { port, queries } = sdk([[/:block\/title ""\) \?name/, [["u1", "Notebook"]]]]);
     expect(await port.names("Item", null)).toEqual([["u1", "Notebook"]]);
     expect(await port.names(null, prop("number"))).toEqual([["u1", "Notebook"]]);
     expect(queries[0]).toContain('"Item"');
@@ -191,12 +191,14 @@ describe("createGraph", () => {
     const U = "63211ada-94a4-4e3d-bc0c-78b33e1bc06e";
     it("is written into the node's own value block, as a hand edit does", async () => {
       for (const type of ["default", "url"]) {
-        const { port, calls, queries } = sdk([[/:block\/parent \?n/, [["value-1"]]]]);
+        const { port, calls, queries } = sdk([[/:block\/parent \?v-self\) \?n/, [["value-1"]]]]);
         await port.write(U, prop(type), "new text");
         expect(calls).toEqual([["update", "value-1", "new text"]]);
         // Only a value block that belongs to this node: a shared choice must not be renamed.
         expect(queries[0]).toContain(":logseq.property/created-from-property");
-        expect(queries[0]).toContain("(not [?v :block/closed-value-property _])");
+        expect(queries[0]).toContain("[(missing? $ ?v :block/closed-value-property)]");
+        // ?n is the parent of the value block: it must be this node.
+        expect(queries[0]).toContain("[(= ?n ?node)]");
       }
     });
 
@@ -226,7 +228,7 @@ describe("createGraph", () => {
       expect(queries[0]).toContain("(not [?n :user.property/P-x ?v])");
       // A block with children may hold something the user put there.
       expect(queries[0]).toContain("(not [_ :block/parent ?v])");
-      expect(queries[0]).toContain("(not [?v :block/closed-value-property _])");
+      expect(queries[0]).toContain("[(missing? $ ?v :block/closed-value-property)]");
     });
   });
 });
@@ -240,25 +242,26 @@ describe("plainBlocks", () => {
   ];
 
   it("is true when every block is ordinary", async () => {
-    const { port, queries } = sdk([[/:block\/uuid/, [[A], [B]]]]);
+    const { port, queries } = sdk([[/:block\/uuid/, [[A]]]]);
     expect(await port.plainBlocks([A, B], used)).toBe(true);
-    const [query = ""] = queries;
-    expect(query).toContain(`(or [?b :block/uuid #uuid "${A}"] [?b :block/uuid #uuid "${B}"])`);
+    const [query = "", second = ""] = queries;
+    expect(query).toContain(`[?b :block/uuid #uuid "${A}"]`);
+    expect(second).toContain(`[?b :block/uuid #uuid "${B}"]`);
     // tags other than Page and Journal, property values, the rules page and property pages
     expect(query).toContain(":logseq.class/Page");
     expect(query).toContain(":logseq.class/Journal");
-    expect(query).toContain("(not [?b :logseq.property/created-from-property _])");
+    expect(query).toContain("[(missing? $ ?b :logseq.property/created-from-property)]");
     expect(query).toContain(JSON.stringify(RULES_PAGE));
-    expect(query).toContain("[?pg :logseq.property/type _]");
+    expect(query).toContain("(not [?pg :logseq.property/type _])");
     // the rules' properties, and a node that a rule's Node property points to
-    expect(query).toContain("(not [?b :user.property/Quantity-a _])");
-    expect(query).toContain("(not [?b :user.property/Belongs-b _])");
+    expect(query).toContain("[(missing? $ ?b :user.property/Quantity-a)]");
+    expect(query).toContain("[(missing? $ ?b :user.property/Belongs-b)]");
     expect(query).toContain("(not [_ :user.property/Belongs-b ?b])");
     expect(query).not.toContain("(not [_ :user.property/Quantity-a ?b])");
   });
 
   it("is false when a block is not ordinary or is gone", async () => {
-    const { port } = sdk([[/:block\/uuid/, [[A]]]]);
+    const { port } = sdk([[new RegExp(A), [[A]]]]);
     expect(await port.plainBlocks([A, B], used)).toBe(false);
   });
 });
@@ -268,14 +271,17 @@ describe("queries limited to changed nodes", () => {
   const B = "6b23c582-4f3e-41fa-9052-d02e19cf0dd2";
   const among = (v: string) => `(or [${v} :block/uuid #uuid "${A}"] [${v} :block/uuid #uuid "${B}"]) `;
 
-  it("limit nodes, values, names and links to the given nodes, first in the query", async () => {
+  it("limit nodes, values, names and links to the given nodes, before anything is read from them", async () => {
     const { port, queries } = sdk([]);
     await port.nodes("Item", [A, B]);
     await port.values("Item", prop("number"), [A, B]);
     await port.values(null, prop("checkbox"), [A, B]);
     await port.names("Item", null, [A, B]);
     await port.links("Item", prop("node"), [A, B]);
-    for (const query of queries) expect(query).toContain(`:where ${among("?b")}`);
+    for (const query of queries) expect(query).toContain(among("?b"));
+    // Without a tag the nodes come first; with one, right after the tag is found.
+    expect(queries[2]).toContain(`:where ${among("?b")}`);
+    expect(queries[0]).toContain(`[?t :block/title "Item"] ${among("?b")}[?b :block/tags ?t]`);
     expect(queries).toHaveLength(5);
   });
 
@@ -314,13 +320,84 @@ describe("queries limited to changed nodes", () => {
     expect(query).toContain(`[?b :block/title ${JSON.stringify(RULES_PAGE)}]`);
     expect(query).toContain("[?b :logseq.property/type _]");
     expect(query).toContain(":logseq.class/Tag");
-    expect(query).toContain("(and [?b :block/page ?pg] [?pg :logseq.property/type _])");
+    expect(query).toContain("[?pg :logseq.property/type _]");
   });
 
   it("owners gives the nodes that hold the blocks as values", async () => {
     const { port, queries } = sdk([[/created-from-property/, [[B]]]]);
     expect(await port.owners([A])).toEqual([B]);
     expect(queries[0]).toContain(`[?v :block/uuid #uuid "${A}"]`);
-    expect(queries[0]).toContain("[?v :block/parent ?n]");
+    expect(queries[0]).toContain("[(get-else $ ?v :block/parent ?v-self) ?n]");
+  });
+});
+
+describe("queries on a large graph", () => {
+  const A = "6b23c583-dbbe-49b9-98ba-0a2e23b24da8";
+  const B = "6b23c582-4f3e-41fa-9052-d02e19cf0dd2";
+  const used: PropertyInfo[] = [{ ident: ":user.property/Belongs-b", type: "node", many: false }];
+
+  async function everyQuery() {
+    const { port, queries } = sdk([]);
+    for (const only of [undefined, [A, B]]) {
+      await port.nodes("Item", only);
+      await port.values("Item", prop("number"), only);
+      await port.values(null, prop("checkbox"), only);
+      await port.names("Item", null, only);
+      await port.names(null, prop("node"), only);
+      await port.links("Item", prop("node"), only);
+      await port.links(null, prop("node"), only, "target");
+    }
+    await port.properties("Total");
+    await port.tagCount("Item");
+    await port.plainBlocks([A, B], used);
+    await port.holdsRuleText([A, B]);
+    await port.owners([A, B]);
+    await port.write(A, prop("default"), "text");
+    await port.removeLeftovers(prop("default"));
+    await port.ruleLines();
+    await port.propertyFormulas();
+    return queries;
+  }
+
+  // Datascript looks a pattern up in an index only when it holds a constant, or when the variable it
+  // shares with earlier clauses has exactly one value. Otherwise it reads every datom of the attribute.
+  // These attributes are on every block, so such a pattern costs time in proportion to the graph, in the
+  // one database worker that also serves the editor (T28). Attributes of a found node are read with
+  // get-else and missing? instead.
+  it("never join through an attribute that every block has", async () => {
+    const allowed = [
+      // one rules page, found by its title
+      "[?b :block/parent ?p]",
+      // read once per pass over everything, after the properties are found
+      "[?b :block/page ?p]",
+      // only on the command, for the leftovers of versions before 1.0.1
+      "[_ :block/parent ?v]",
+    ];
+    const everyBlock = /\[(\?\w+|_) :block\/(uuid|title|page|parent|order) (\?\w+|_)\]/g;
+    for (const query of await everyQuery())
+      expect((query.match(everyBlock) ?? []).filter((pattern) => !allowed.includes(pattern))).toEqual([]);
+  });
+
+  it("find the properties before the blocks on their pages", async () => {
+    const { port, queries } = sdk([]);
+    await port.propertyFormulas();
+    expect(queries[0]).toMatch(/:where \[\?p :logseq\.property\/type _\]/);
+  });
+
+  it("check each block on its own, so that every lookup goes through the index", async () => {
+    const { port, queries } = sdk([[/:block\/uuid/, [[A]]]]);
+    expect(await port.plainBlocks([A, B], used)).toBe(true);
+    expect(queries).toHaveLength(2);
+    expect(queries[0]).toContain(`[?b :block/uuid #uuid "${A}"]`);
+    expect(queries[0]).not.toContain(B);
+  });
+
+  it("stop at the first block that is not ordinary, and do not check long lists", async () => {
+    const { port, queries } = sdk([]);
+    expect(await port.plainBlocks([A, B], used)).toBe(false);
+    expect(queries).toHaveLength(1);
+    const many = Array.from({ length: 11 }, (_, n) => `6b23c583-dbbe-49b9-98ba-0000000000${10 + n}`);
+    expect(await port.plainBlocks(many, used)).toBe(false);
+    expect(queries).toHaveLength(1);
   });
 });

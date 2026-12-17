@@ -37,30 +37,49 @@ export type Graph = GraphPort & {
 
 const str = (text: string) => JSON.stringify(text);
 const keyword = (text: string) => (text.startsWith(":") ? text : `:${text}`);
+/*
+ * How these queries are written (T28). Datascript looks a pattern up in an index only when it holds a
+ * constant, or when the variable it shares with earlier clauses has exactly one value; otherwise it
+ * reads every datom of the attribute. Queries run in the one database worker that also serves the
+ * editor, so a pattern over an attribute that every block has (uuid, title, page, parent, order) stops
+ * the app for a time that grows with the graph. So: start from a constant, and read the attributes of a
+ * found node with get-else and missing?, which look at that node only.
+ */
+const uuidOf = (v: string, out: string) => `[(get-else $ ${v} :block/uuid "") ${out}]`;
+/**
+ * The node's page, or the node itself when it is a page. The copy is needed: datascript refuses a
+ * clause that names one variable twice when no other variable is bound yet.
+ */
+const pageOf = (v: string, out: string) =>
+  `[(identity ${v}) ${out}-self] [(get-else $ ${v} :block/page ${out}-self) ${out}]`;
 const NOT_RECYCLED = (v: string) =>
-  `(not [${v} :logseq.property/deleted-at _]) (not-join [${v}] [${v} :block/page ?pg] [?pg :logseq.property/deleted-at _])`;
+  `[(missing? $ ${v} :logseq.property/deleted-at)] ${pageOf(v, "?pg")} [(missing? $ ?pg :logseq.property/deleted-at)]`;
 const IS_TAG =
-  "[?t :block/tags ?tt] [?tt :db/ident :logseq.class/Tag] (not [?t :logseq.property/deleted-at _])";
-const tagged = (tag: string) =>
-  `[?t :block/title ${str(tag)}] ${IS_TAG} [?b :block/tags ?t] ${NOT_RECYCLED("?b")}`;
+  "[?tt :db/ident :logseq.class/Tag] [?t :block/tags ?tt] [(missing? $ ?t :logseq.property/deleted-at)]";
+const tagNamed = (tag: string) => `${IS_TAG} [?t :block/title ${str(tag)}]`;
 
-/** Clauses about ?b, limited to a tag when one is given. Recycled nodes are left out either way. */
-const scoped = (tag: string | null, clauses: string) =>
-  tag === null ? `${clauses} ${NOT_RECYCLED("?b")}` : `${tagged(tag)} ${clauses}`;
-
-/** Limits a variable to the given nodes. Goes first in a query. */
+/** Limits a variable to the given nodes. */
 const among = (uuids: string[] | undefined, v = "?b") =>
   uuids ? `(or ${uuids.map((uuid) => `[${v} :block/uuid #uuid ${str(uuid)}]`).join(" ")}) ` : "";
+
+/**
+ * Clauses about ?b. `bind` is what finds ?b: the changed nodes, a property, or nothing when the tag
+ * does. A tag, when given, is found first and limits ?b. Recycled nodes are left out either way.
+ */
+const scoped = (tag: string | null, bind: string, clauses = "") =>
+  `${tag === null ? bind : `${tagNamed(tag)} ${bind}[?b :block/tags ?t]`} ${NOT_RECYCLED("?b")} ${clauses}`;
 
 /**
  * A Text or URL value is a block under its node (?v under ?n). A choice of a property with fixed
  * choices is shared between nodes and is not such a block.
  */
 const OWN_VALUE =
-  "[?v :block/parent ?n] [?v :logseq.property/created-from-property _] (not [?v :block/closed-value-property _])";
+  "[(get-else $ ?v :logseq.property/created-from-property 0) ?from] [(> ?from 0)] [(missing? $ ?v :block/closed-value-property)] [(identity ?v) ?v-self] [(get-else $ ?v :block/parent ?v-self) ?n]";
 
 /** Checkbox and DateTime values sit on the node itself. Every other type points at an entity. */
 const SCALAR_TYPES = ["checkbox", "datetime"];
+/** A longer list of edited blocks is taken as it is, without a check of each block. */
+const MAX_PLAIN = 10;
 
 function journalDay(day: number): Value {
   return dateValue(
@@ -97,7 +116,7 @@ export function createGraph(sdk: HostSdk): Graph {
   return {
     async properties(title) {
       const found = await rows(
-        `[:find ?i ?ty ?card :where [?p :block/title ${str(title)}] [?p :db/ident ?i] [?p :logseq.property/type ?ty] [(get-else $ ?p :db/cardinality :db.cardinality/one) ?card] (not [?p :logseq.property/deleted-at _])]`,
+        `[:find ?i ?ty ?card :where [?p :block/title ${str(title)}] [?p :db/ident ?i] [?p :logseq.property/type ?ty] [(get-else $ ?p :db/cardinality :db.cardinality/one) ?card] [(missing? $ ?p :logseq.property/deleted-at)]]`,
       );
       return found.map(
         ([ident, type, cardinality]): PropertyInfo => ({
@@ -108,18 +127,24 @@ export function createGraph(sdk: HostSdk): Graph {
       );
     },
     async tagCount(title) {
-      const found = await rows(`[:find (count ?t) :where [?t :block/title ${str(title)}] ${IS_TAG}]`);
+      const found = await rows(`[:find (count ?t) :where ${tagNamed(title)}]`);
       return Number(found[0]?.[0] ?? 0);
     },
     async nodes(tag, only) {
       if (only?.length === 0) return [];
-      return (await rows(`[:find ?u :where ${among(only)}${tagged(tag)} [?b :block/uuid ?u]]`)).map(
-        ([uuid]) => String(uuid),
+      return (await rows(`[:find ?u :where ${scoped(tag, among(only), uuidOf("?b", "?u"))}]`)).map(([uuid]) =>
+        String(uuid),
       );
     },
     async values(tag, property, only) {
       if (only?.length === 0) return [];
-      const base = among(only) + scoped(tag, `[?b ${keyword(property.ident)} ?raw] [?b :block/uuid ?u]`);
+      const holds = `[?b ${keyword(property.ident)} ?raw]`;
+      // With nothing else to find ?b, the property does; it is read again below, which costs nothing.
+      const base = scoped(
+        tag,
+        among(only) || (tag === null ? `${holds} ` : ""),
+        `${holds} ${uuidOf("?b", "?u")}`,
+      );
       const found = SCALAR_TYPES.includes(property.type)
         ? await rows(`[:find ?u ?raw :where ${base}]`)
         : await rows(
@@ -139,14 +164,14 @@ export function createGraph(sdk: HostSdk): Graph {
     async names(tag, property, only) {
       if (only?.length === 0) return [];
       const found = await rows(
-        `[:find ?u ?name :where ${among(only)}${scoped(tag, `${property ? `[?b ${keyword(property.ident)} _] ` : ""}[?b :block/uuid ?u] [?b :block/title ?name]`)}]`,
+        `[:find ?u ?name :where ${scoped(tag, `${among(only)}${property ? `[?b ${keyword(property.ident)} _] ` : ""}`, `${uuidOf("?b", "?u")} [(get-else $ ?b :block/title "") ?name]`)}]`,
       );
       return found.map(([uuid, name]): [string, string] => [String(uuid), String(name)]);
     },
     async links(tag, property, only, side = "source") {
       if (only?.length === 0) return [];
       const found = await rows(
-        `[:find ?u ?lu :where ${among(only, side === "target" ? "?l" : "?b")}${scoped(tag, `[?b :block/uuid ?u] [?b ${keyword(property.ident)} ?l] [?l :block/uuid ?lu]`)}]`,
+        `[:find ?u ?lu :where ${scoped(tag, `${among(only, side === "target" ? "?l" : "?b")}[?b ${keyword(property.ident)} ?l] `, `${uuidOf("?b", "?u")} ${uuidOf("?l", "?lu")}`)}]`,
       );
       return found.map(([source, target]): [string, string] => [String(source), String(target)]);
     },
@@ -158,7 +183,7 @@ export function createGraph(sdk: HostSdk): Graph {
       // child of the node (checked 2026-12-15). A hand edit changes the block in place; so does this.
       if (typeof value === "string" && !property.many && BLOCK_VALUED.includes(property.type)) {
         const [own] = await rows(
-          `[:find ?vu :where [?n :block/uuid #uuid ${str(uuid)}] [?n ${keyword(property.ident)} ?v] ${OWN_VALUE} [?v :block/uuid ?vu]]`,
+          `[:find ?vu :where [?node :block/uuid #uuid ${str(uuid)}] [?node ${keyword(property.ident)} ?v] ${OWN_VALUE} [(= ?n ?node)] ${uuidOf("?v", "?vu")}]`,
         );
         if (own) {
           await sdk.updateBlock(String(own[0]), value);
@@ -171,37 +196,42 @@ export function createGraph(sdk: HostSdk): Graph {
     async removeLeftovers(property) {
       const ident = keyword(property.ident);
       const found = await rows(
-        `[:find ?vu :where [?p :db/ident ${ident}] [?v :logseq.property/created-from-property ?p] ${OWN_VALUE} (not [?n ${ident} ?v]) (not [_ :block/parent ?v]) [?v :block/uuid ?vu]]`,
+        `[:find ?vu :where [?p :db/ident ${ident}] [?v :logseq.property/created-from-property ?p] ${OWN_VALUE} (not [?n ${ident} ?v]) (not [_ :block/parent ?v]) ${uuidOf("?v", "?vu")}]`,
       );
       for (const [uuid] of found) await sdk.removeBlock(String(uuid));
       return found.length;
     },
     async plainBlocks(uuids, used) {
-      const own = used.map((info) => `(not [?b ${keyword(info.ident)} _])`);
+      if (uuids.length > MAX_PLAIN) return false;
+      const own = used.map((info) => `[(missing? $ ?b ${keyword(info.ident)})]`);
       const linked = used
         .filter((info) => info.type === "node")
         .map((info) => `(not [_ ${keyword(info.ident)} ?b])`);
-      const found = await rows(
-        `[:find ?u :where (or ${uuids.map((uuid) => `[?b :block/uuid #uuid ${str(uuid)}]`).join(" ")}) [?b :block/uuid ?u] (not-join [?b] [?b :block/tags ?t] (not [?t :db/ident :logseq.class/Page]) (not [?t :db/ident :logseq.class/Journal])) (not [?b :logseq.property/created-from-property _]) (not-join [?b] [?b :block/page ?pg] [?pg :logseq.property/type _]) (not-join [?b] [?b :block/page ?pg] [?pg :block/title ${str(RULES_PAGE)}]) ${[...own, ...linked].join(" ")}]`,
-      );
-      return found.length === uuids.length;
+      // One block per query: with a single ?b, every pattern below is an index lookup.
+      for (const uuid of uuids) {
+        const found = await rows(
+          `[:find ?u :where [?b :block/uuid #uuid ${str(uuid)}] ${uuidOf("?b", "?u")} (not-join [?b] [?b :block/tags ?t] (not [?t :db/ident :logseq.class/Page]) (not [?t :db/ident :logseq.class/Journal])) [(missing? $ ?b :logseq.property/created-from-property)] ${pageOf("?b", "?pg")} (not [?pg :logseq.property/type _]) (not [?pg :block/title ${str(RULES_PAGE)}]) ${[...own, ...linked].join(" ")}]`,
+        );
+        if (found.length === 0) return false;
+      }
+      return true;
     },
     async holdsRuleText(uuids) {
       if (uuids.length === 0) return false;
       const rulesPage = `:block/title ${str(RULES_PAGE)}`;
       const found = await rows(
-        `[:find ?u :where ${among(uuids)}[?b :block/uuid ?u] (or-join [?b] [?b :logseq.property/type _] [?b ${rulesPage}] (and [?b :block/tags ?c] [?c :db/ident :logseq.class/Tag]) (and [?b :block/page ?pg] [?pg :logseq.property/type _]) (and [?b :block/page ?pg] [?pg ${rulesPage}]))]`,
+        `[:find ?u :where ${among(uuids)}${uuidOf("?b", "?u")} ${pageOf("?b", "?pg")} (or-join [?b ?pg] [?b :logseq.property/type _] [?b ${rulesPage}] (and [?c :db/ident :logseq.class/Tag] [?b :block/tags ?c]) [?pg :logseq.property/type _] [?pg ${rulesPage}])]`,
       );
       return found.length > 0;
     },
     async owners(uuids) {
       if (uuids.length === 0) return [];
-      const found = await rows(`[:find ?nu :where ${among(uuids, "?v")}${OWN_VALUE} [?n :block/uuid ?nu]]`);
+      const found = await rows(`[:find ?nu :where ${among(uuids, "?v")}${OWN_VALUE} ${uuidOf("?n", "?nu")}]`);
       return found.map(([uuid]) => String(uuid));
     },
     async propertyFormulas() {
       const found = await rows(
-        `[:find ?name ?title ?order ?uuid :where [?b :block/uuid ?uuid] [?p :logseq.property/type _] [?p :block/title ?name] (not [?p :logseq.property/deleted-at _]) [?b :block/page ?p] [?b :block/title ?title] [?b :block/order ?order] (not [?b :logseq.property/deleted-at _]) (not [?b :block/closed-value-property _])]`,
+        `[:find ?name ?title ?order ?uuid :where [?p :logseq.property/type _] [(missing? $ ?p :logseq.property/deleted-at)] [?b :block/page ?p] [(missing? $ ?b :logseq.property/deleted-at)] [(missing? $ ?b :block/closed-value-property)] [(get-else $ ?p :block/title "") ?name] [(get-else $ ?b :block/title "") ?title] [(get-else $ ?b :block/order "") ?order] ${uuidOf("?b", "?uuid")}]`,
       );
       return found
         .map(([name, title, order, uuid]): [string, string, string, string] => [
@@ -216,7 +246,7 @@ export function createGraph(sdk: HostSdk): Graph {
     },
     async ruleLines() {
       const found = await rows(
-        `[:find ?title ?order ?uuid :where [?b :block/uuid ?uuid] [?p :block/title ${str(RULES_PAGE)}] (not [?p :logseq.property/deleted-at _]) [?b :block/parent ?p] [?b :block/title ?title] [?b :block/order ?order]]`,
+        `[:find ?title ?order ?uuid :where [?p :block/title ${str(RULES_PAGE)}] [(missing? $ ?p :logseq.property/deleted-at)] [?b :block/parent ?p] [(get-else $ ?b :block/title "") ?title] [(get-else $ ?b :block/order "") ?order] ${uuidOf("?b", "?uuid")}]`,
       );
       return found
         .map(([title, order, uuid]): [string, string, string] => [String(title), String(order), String(uuid)])

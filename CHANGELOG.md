@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.1.1 - 2026-12-17
+
+### Fixed
+
+- Editing no longer freezes on a large graph. The query that looks for `=` formulas on property pages paired every block with every property before it filtered. It ran at each recalculation of everything (when the graph opens, half a minute after an edit, hourly) and kept the database busy for a time that grew with blocks times properties. Typing, Enter and opening a page waited behind it. The query now starts from the properties.
+- Queries that follow an edit no longer read every block. They start from the changed nodes and read each node's attributes one by one, so their time does not grow with the graph.
+
+Measured on a throwaway graph of 130,000 blocks (3,000 tagged items), stable desktop app 2.0.4:
+
+| What | 1.1.0 | 1.1.1 |
+| --- | --- | --- |
+| Formulas query, once per recalculation of everything | 58 s | 21 ms |
+| Longest wait for the database after the plugin starts | 56 s | 23 ms |
+| Enter after typing: time until the new block is stored | 37 s | 49 ms |
+| Enter while 3,000 results are being written | not measured | 58 ms |
+| Queries after an edit (each) | 20 to 205 ms | 2 to 8 ms |
+| Formula result after one edited number | not measured | 116 ms |
+
+- Queries that read every node of a tag take longer than before when the tag is large (3,000 nodes: 130 to 260 ms each, was 60 to 110 ms), because each node is now read on its own. They run only in a recalculation of everything, one at a time, and the editor is served between them.
+
 ## 1.1.0 - 2026-12-17
 
 ### Changed
