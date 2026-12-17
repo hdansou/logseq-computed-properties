@@ -26,6 +26,13 @@ export type Graph = GraphPort & {
    * property value, not on the rules page or a property's page. `used` are the rules' properties.
    */
   plainBlocks(uuids: string[], used: PropertyInfo[]): Promise<boolean>;
+  /**
+   * True when one of the blocks can hold or name a part of a rule: a block on the rules page or on a
+   * property's page, the rules page, a property or a tag.
+   */
+  holdsRuleText(uuids: string[]): Promise<boolean>;
+  /** The nodes that hold the given blocks as Text or URL values. */
+  owners(uuids: string[]): Promise<string[]>;
 };
 
 const str = (text: string) => JSON.stringify(text);
@@ -40,6 +47,10 @@ const tagged = (tag: string) =>
 /** Clauses about ?b, limited to a tag when one is given. Recycled nodes are left out either way. */
 const scoped = (tag: string | null, clauses: string) =>
   tag === null ? `${clauses} ${NOT_RECYCLED("?b")}` : `${tagged(tag)} ${clauses}`;
+
+/** Limits a variable to the given nodes. Goes first in a query. */
+const among = (uuids: string[] | undefined, v = "?b") =>
+  uuids ? `(or ${uuids.map((uuid) => `[${v} :block/uuid #uuid ${str(uuid)}]`).join(" ")}) ` : "";
 
 /**
  * A Text or URL value is a block under its node (?v under ?n). A choice of a property with fixed
@@ -100,13 +111,15 @@ export function createGraph(sdk: HostSdk): Graph {
       const found = await rows(`[:find (count ?t) :where [?t :block/title ${str(title)}] ${IS_TAG}]`);
       return Number(found[0]?.[0] ?? 0);
     },
-    async nodes(tag) {
-      return (await rows(`[:find ?u :where ${tagged(tag)} [?b :block/uuid ?u]]`)).map(([uuid]) =>
-        String(uuid),
+    async nodes(tag, only) {
+      if (only?.length === 0) return [];
+      return (await rows(`[:find ?u :where ${among(only)}${tagged(tag)} [?b :block/uuid ?u]]`)).map(
+        ([uuid]) => String(uuid),
       );
     },
-    async values(tag, property) {
-      const base = scoped(tag, `[?b ${keyword(property.ident)} ?raw] [?b :block/uuid ?u]`);
+    async values(tag, property, only) {
+      if (only?.length === 0) return [];
+      const base = among(only) + scoped(tag, `[?b ${keyword(property.ident)} ?raw] [?b :block/uuid ?u]`);
       const found = SCALAR_TYPES.includes(property.type)
         ? await rows(`[:find ?u ?raw :where ${base}]`)
         : await rows(
@@ -123,15 +136,17 @@ export function createGraph(sdk: HostSdk): Graph {
         property.many ? values : (values[0] ?? null),
       ]);
     },
-    async names(tag, property) {
+    async names(tag, property, only) {
+      if (only?.length === 0) return [];
       const found = await rows(
-        `[:find ?u ?name :where ${scoped(tag, `${property ? `[?b ${keyword(property.ident)} _] ` : ""}[?b :block/uuid ?u] [?b :block/title ?name]`)}]`,
+        `[:find ?u ?name :where ${among(only)}${scoped(tag, `${property ? `[?b ${keyword(property.ident)} _] ` : ""}[?b :block/uuid ?u] [?b :block/title ?name]`)}]`,
       );
       return found.map(([uuid, name]): [string, string] => [String(uuid), String(name)]);
     },
-    async links(tag, property) {
+    async links(tag, property, only, side = "source") {
+      if (only?.length === 0) return [];
       const found = await rows(
-        `[:find ?u ?lu :where ${tagged(tag)} [?b :block/uuid ?u] [?b ${keyword(property.ident)} ?l] [?l :block/uuid ?lu]]`,
+        `[:find ?u ?lu :where ${among(only, side === "target" ? "?l" : "?b")}${scoped(tag, `[?b :block/uuid ?u] [?b ${keyword(property.ident)} ?l] [?l :block/uuid ?lu]`)}]`,
       );
       return found.map(([source, target]): [string, string] => [String(source), String(target)]);
     },
@@ -170,6 +185,19 @@ export function createGraph(sdk: HostSdk): Graph {
         `[:find ?u :where (or ${uuids.map((uuid) => `[?b :block/uuid #uuid ${str(uuid)}]`).join(" ")}) [?b :block/uuid ?u] (not-join [?b] [?b :block/tags ?t] (not [?t :db/ident :logseq.class/Page]) (not [?t :db/ident :logseq.class/Journal])) (not [?b :logseq.property/created-from-property _]) (not-join [?b] [?b :block/page ?pg] [?pg :logseq.property/type _]) (not-join [?b] [?b :block/page ?pg] [?pg :block/title ${str(RULES_PAGE)}]) ${[...own, ...linked].join(" ")}]`,
       );
       return found.length === uuids.length;
+    },
+    async holdsRuleText(uuids) {
+      if (uuids.length === 0) return false;
+      const rulesPage = `:block/title ${str(RULES_PAGE)}`;
+      const found = await rows(
+        `[:find ?u :where ${among(uuids)}[?b :block/uuid ?u] (or-join [?b] [?b :logseq.property/type _] [?b ${rulesPage}] (and [?b :block/tags ?c] [?c :db/ident :logseq.class/Tag]) (and [?b :block/page ?pg] [?pg :logseq.property/type _]) (and [?b :block/page ?pg] [?pg ${rulesPage}]))]`,
+      );
+      return found.length > 0;
+    },
+    async owners(uuids) {
+      if (uuids.length === 0) return [];
+      const found = await rows(`[:find ?nu :where ${among(uuids, "?v")}${OWN_VALUE} [?n :block/uuid ?nu]]`);
+      return found.map(([uuid]) => String(uuid));
     },
     async propertyFormulas() {
       const found = await rows(

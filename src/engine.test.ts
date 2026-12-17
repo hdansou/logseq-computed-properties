@@ -453,4 +453,20 @@ describe("cachedPort", () => {
         .sort(),
     ).toEqual([":p/Price", ":p/Quantity", ":p/Size", ":p/Total"]);
   });
+
+  it("keeps properties and tags by title from pass to pass when given a schema, and nothing else", async () => {
+    const graph = fakeGraph(nodes(), properties);
+    const { port, calls } = counted(graph.port);
+    const schema = new Map();
+    await run(lines, cachedPort(port, schema));
+    const first = calls.length;
+    await run(lines, cachedPort(port, schema));
+    const second = calls.slice(first);
+    expect(second.some((call) => call.startsWith("properties") || call.startsWith("tagCount"))).toBe(false);
+    expect(second.some((call) => call.startsWith("values"))).toBe(true);
+    // the properties are still listed for a pass that found them all in the schema
+    const again = cachedPort(port, schema);
+    await run(lines, again);
+    expect(again.seen()).toHaveLength(4);
+  });
 });

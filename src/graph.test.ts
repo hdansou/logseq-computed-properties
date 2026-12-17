@@ -262,3 +262,65 @@ describe("plainBlocks", () => {
     expect(await port.plainBlocks([A, B], used)).toBe(false);
   });
 });
+
+describe("queries limited to changed nodes", () => {
+  const A = "6b23c583-dbbe-49b9-98ba-0a2e23b24da8";
+  const B = "6b23c582-4f3e-41fa-9052-d02e19cf0dd2";
+  const among = (v: string) => `(or [${v} :block/uuid #uuid "${A}"] [${v} :block/uuid #uuid "${B}"]) `;
+
+  it("limit nodes, values, names and links to the given nodes, first in the query", async () => {
+    const { port, queries } = sdk([]);
+    await port.nodes("Item", [A, B]);
+    await port.values("Item", prop("number"), [A, B]);
+    await port.values(null, prop("checkbox"), [A, B]);
+    await port.names("Item", null, [A, B]);
+    await port.links("Item", prop("node"), [A, B]);
+    for (const query of queries) expect(query).toContain(`:where ${among("?b")}`);
+    expect(queries).toHaveLength(5);
+  });
+
+  it("limit links by the linked node when asked", async () => {
+    const { port, queries } = sdk([]);
+    await port.links(null, prop("node"), [A, B], "target");
+    expect(queries[0]).toContain(`:where ${among("?l")}`);
+    expect(queries[0]).toContain(":logseq.property/deleted-at");
+  });
+
+  it("ask nothing for no nodes", async () => {
+    const { port, queries } = sdk([]);
+    expect(await port.nodes("Item", [])).toEqual([]);
+    expect(await port.values("Item", prop("number"), [])).toEqual([]);
+    expect(await port.names("Item", null, [])).toEqual([]);
+    expect(await port.links("Item", prop("node"), [], "target")).toEqual([]);
+    expect(await port.holdsRuleText([])).toBe(false);
+    expect(await port.owners([])).toEqual([]);
+    expect(queries).toEqual([]);
+  });
+
+  it("leave the queries of a pass over everything as they were", async () => {
+    const { port, queries } = sdk([]);
+    await port.nodes("Item");
+    await port.links("Item", prop("node"));
+    expect(queries.join(" ")).not.toContain("(or [");
+  });
+
+  it("holdsRuleText looks for the rules page, a property's page, a property and a tag", async () => {
+    const { port, queries, answers } = sdk([]);
+    expect(await port.holdsRuleText([A, B])).toBe(false);
+    answers.push([/or-join/, [[A]]]);
+    expect(await port.holdsRuleText([A, B])).toBe(true);
+    const [query = ""] = queries;
+    expect(query).toContain(among("?b"));
+    expect(query).toContain(`[?b :block/title ${JSON.stringify(RULES_PAGE)}]`);
+    expect(query).toContain("[?b :logseq.property/type _]");
+    expect(query).toContain(":logseq.class/Tag");
+    expect(query).toContain("(and [?b :block/page ?pg] [?pg :logseq.property/type _])");
+  });
+
+  it("owners gives the nodes that hold the blocks as values", async () => {
+    const { port, queries } = sdk([[/created-from-property/, [[B]]]]);
+    expect(await port.owners([A])).toEqual([B]);
+    expect(queries[0]).toContain(`[?v :block/uuid #uuid "${A}"]`);
+    expect(queries[0]).toContain("[?v :block/parent ?n]");
+  });
+});

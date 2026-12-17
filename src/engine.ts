@@ -10,16 +10,35 @@ export type PropertyInfo = { ident: string; type: string; many: boolean };
 export interface GraphPort {
   properties(title: string): Promise<PropertyInfo[]>;
   tagCount(title: string): Promise<number>;
-  nodes(tag: string): Promise<string[]>;
+  /** `only`, here and below, limits the answer to these nodes; a pass over a few changed nodes passes it. */
+  nodes(tag: string, only?: string[]): Promise<string[]>;
   /** One entry per node that has the property. A many-valued property gives a list. A null tag means nodes of any tag. */
-  values(tag: string | null, property: PropertyInfo): Promise<Array<[string, Value]>>;
+  values(tag: string | null, property: PropertyInfo, only?: string[]): Promise<Array<[string, Value]>>;
   /** Node titles: of a tag's nodes, or (null tag) of the nodes that have the property. */
-  names(tag: string | null, property: PropertyInfo | null): Promise<Array<[string, string]>>;
-  links(tag: string, property: PropertyInfo): Promise<Array<[string, string]>>;
+  names(tag: string | null, property: PropertyInfo | null, only?: string[]): Promise<Array<[string, string]>>;
+  /** Pairs of a node and a node it links to. `only` names linking nodes, or linked ones when `side` is "target". */
+  links(
+    tag: string | null,
+    property: PropertyInfo,
+    only?: string[],
+    side?: "source" | "target",
+  ): Promise<Array<[string, string]>>;
   write(uuid: string, property: PropertyInfo, value: Value): Promise<void>;
   /** Removes value blocks of the property that no node points to; gives how many. See graph.ts. */
   removeLeftovers(property: PropertyInfo): Promise<number>;
 }
+
+/**
+ * For each rollup (source tag and link property): the nodes each source linked to at the last pass.
+ * A source that moved or is gone no longer says which results it counted for; this does.
+ */
+export type LinkMemory = Map<string, Map<string, string[]>>;
+
+/**
+ * What a pass over changed nodes needs. `dirty` holds the changed nodes and grows with each write of
+ * the pass. Rules in `failed` gave an error at the last pass and are computed in full.
+ */
+export type Targeted = { dirty: Set<string>; failed: Set<string> };
 
 /** `held` counts values left as they are because the user undid the plugin's write; see UndoGuard. */
 export type RuleResult = { text: string; written: number; held: number; error: string | null };
@@ -88,28 +107,36 @@ async function formulaWrites(
   port: GraphPort,
   target: PropertyInfo,
   now: number,
+  dirty: Set<string> | null,
 ): Promise<Write[]> {
-  const inputs = new Map<string, Map<string, Value>>();
-  const read: PropertyInfo[] = [target];
-  for (const name of rule.inputs) {
-    const info = await property(port, name, READABLE);
-    read.push(info);
-    inputs.set(name, new Map(await port.values(rule.tag, info)));
+  const infos = new Map<string, PropertyInfo>();
+  for (const name of rule.inputs) infos.set(name, await property(port, name, READABLE));
+  // A formula kept on the property has no tag: it covers every node that holds an input or a result.
+  if (rule.tag === null && infos.size === 0)
+    throw new Error("A formula on a property needs at least one input property");
+  let only: string[] | undefined;
+  if (dirty) {
+    const scope = new Set(dirty);
+    // A Node input reads the linked node's name: a renamed node changes the results of the nodes that link to it.
+    for (const info of infos.values())
+      if (info.type === "node")
+        for (const [source] of await port.links(rule.tag, info, [...dirty], "target")) scope.add(source);
+    only = rule.tag === null ? [...scope] : await port.nodes(rule.tag, [...scope]);
+    if (only.length === 0) return [];
   }
+  const inputs = new Map<string, Map<string, Value>>();
+  for (const [name, info] of infos) inputs.set(name, new Map(await port.values(rule.tag, info, only)));
   const names = new Map<string, string>();
   if (callsFunction(rule.expr, "name")) {
-    const scopes = rule.tag === null ? read : [null];
+    const scopes = rule.tag === null ? [target, ...infos.values()] : [null];
     for (const info of scopes)
-      for (const [uuid, title] of await port.names(rule.tag, info)) names.set(uuid, title);
+      for (const [uuid, title] of await port.names(rule.tag, info, only)) names.set(uuid, title);
   }
-  const current = new Map(await port.values(rule.tag, target));
-  // A formula kept on the property has no tag: it covers every node that holds an input or a result.
-  if (rule.tag === null && inputs.size === 0)
-    throw new Error("A formula on a property needs at least one input property");
+  const current = new Map(await port.values(rule.tag, target, only));
   const nodes =
     rule.tag === null
       ? new Set([...inputs.values()].flatMap((byNode) => [...byNode.keys()]).concat([...current.keys()]))
-      : await port.nodes(rule.tag);
+      : (only ?? (await port.nodes(rule.tag)));
   const desired = new Map<string, Value>();
   for (const uuid of nodes) {
     // No prototype, so a property titled "__proto__" is an ordinary key.
@@ -123,22 +150,59 @@ async function formulaWrites(
   return diffValues(current, desired);
 }
 
-async function rollupWrites(rule: RollupRule, port: GraphPort, target: PropertyInfo): Promise<Write[]> {
+/**
+ * The results that changed nodes can move: the changed nodes themselves, the nodes they link to now,
+ * and the nodes they linked to before. `known` gains the links of now and keeps the earlier ones:
+ * another rollup over the same link still needs them in this pass, and one result too many is only
+ * computed again. A pass over everything starts `known` afresh.
+ */
+async function touchedResults(
+  rule: RollupRule,
+  port: GraphPort,
+  link: PropertyInfo,
+  dirty: Set<string>,
+  known: Map<string, string[]>,
+): Promise<string[]> {
+  const changed = [...dirty];
+  for (const [source, linked] of await port.links(rule.sourceTag, link, changed)) {
+    const before = known.get(source) ?? [];
+    if (!before.includes(linked)) known.set(source, [...before, linked]);
+  }
+  return [...new Set(changed.concat(changed.flatMap((source) => known.get(source) ?? [])))];
+}
+
+async function rollupWrites(
+  rule: RollupRule,
+  port: GraphPort,
+  target: PropertyInfo,
+  dirty: Set<string> | null,
+  memory: LinkMemory,
+): Promise<Write[]> {
   if (target.type !== "number" || target.many)
     throw new Error(`Property "${rule.target}" must have type Number`);
   await tag(port, rule.sourceTag);
   const link = await property(port, rule.link, ["node"]);
-  const amounts =
-    rule.sourceProperty === null
-      ? null
-      : new Map(await port.values(rule.sourceTag, await property(port, rule.sourceProperty, ["number"])));
+  const amount = rule.sourceProperty === null ? null : await property(port, rule.sourceProperty, ["number"]);
 
-  const current = new Map(await port.values(rule.tag, target));
+  const key = `${rule.sourceTag}\n${link.ident}`;
+  const known = memory.get(key);
+  // Without a memory of the last pass, a moved source cannot be followed: compute every result.
+  const only = dirty && known ? await touchedResults(rule, port, link, dirty, known) : undefined;
+  const pairs = await port.links(rule.sourceTag, link, only, "target");
+  if (!only) {
+    const bySource = new Map<string, string[]>();
+    for (const [source, linked] of pairs) bySource.set(source, [...(bySource.get(source) ?? []), linked]);
+    memory.set(key, bySource);
+  }
+  const sources = only && [...new Set(pairs.map(([source]) => source))];
+  const amounts = amount === null ? null : new Map(await port.values(rule.sourceTag, amount, sources));
+
+  const current = new Map(await port.values(rule.tag, target, only));
   // With a tag, every node of the tag gets a result. Without one, only the nodes something links to.
   const grouped = new Map<string, number[]>(
-    rule.tag === null ? [] : (await port.nodes(rule.tag)).map((uuid) => [uuid, []]),
+    rule.tag === null ? [] : (await port.nodes(rule.tag, only)).map((uuid) => [uuid, []]),
   );
-  for (const [source, targetNode] of await port.links(rule.sourceTag, link)) {
+  for (const [source, targetNode] of pairs) {
     if (rule.tag === null && !grouped.has(targetNode)) grouped.set(targetNode, []);
     const bucket = grouped.get(targetNode);
     if (!bucket) continue;
@@ -157,13 +221,15 @@ async function runRule(
   port: GraphPort,
   now: number,
   guard: UndoGuard | undefined,
+  dirty: Set<string> | null,
+  memory: LinkMemory,
 ): Promise<{ written: number; held: number }> {
   if (rule.tag !== null) await tag(port, rule.tag);
   const target = await property(port, rule.target, WRITABLE);
   const writes =
     rule.kind === "formula"
-      ? await formulaWrites(rule, port, target, now)
-      : await rollupWrites(rule, port, target);
+      ? await formulaWrites(rule, port, target, now, dirty)
+      : await rollupWrites(rule, port, target, dirty, memory);
   let held = 0;
   for (const { uuid, value, before } of writes) {
     const key = `${uuid} ${target.ident}`;
@@ -173,19 +239,37 @@ async function runRule(
     }
     await port.write(uuid, target, value);
     guard?.wrote(key, before, value);
+    // A result that changed is an input that changed, for the rules that follow.
+    dirty?.add(uuid);
   }
   return { written: writes.length - held, held };
 }
 
+/** Lookups of properties and tags by title, kept from pass to pass; see cachedPort. */
+export type Schema = Map<string, Promise<unknown>>;
+
 /**
  * A port that asks the graph once for each lookup: rules share tags and inputs. Made for one pass.
  * A write drops what was read of that property. `seen` lists the properties the rules asked for.
+ *
+ * Properties and tags by title go to `schema`. Passed from pass to pass it saves those lookups; the
+ * caller starts a new one whenever a property or a tag may have changed.
  */
-export function cachedPort(port: GraphPort): GraphPort & { seen(): PropertyInfo[] } {
-  const cache = new Map<string, Promise<unknown>>();
+export function cachedPort(
+  port: GraphPort,
+  schema: Schema = new Map(),
+): GraphPort & { seen(): PropertyInfo[] } {
+  const data = new Map<string, Promise<unknown>>();
   const seen = new Map<string, PropertyInfo>();
-  function once<T>(load: () => Promise<T>, name: string, ident = "", tag: string | null = null): Promise<T> {
-    const key = JSON.stringify([ident, name, tag]);
+  function once<T>(
+    load: () => Promise<T>,
+    name: string,
+    ident = "",
+    tag: string | null = null,
+    ...rest: unknown[]
+  ): Promise<T> {
+    const cache = name === "properties" || name === "tagCount" ? schema : data;
+    const key = JSON.stringify([ident, name, tag, ...rest]);
     if (!cache.has(key)) cache.set(key, load());
     return cache.get(key) as Promise<T>;
   }
@@ -196,13 +280,16 @@ export function cachedPort(port: GraphPort): GraphPort & { seen(): PropertyInfo[
       return found;
     },
     tagCount: (title) => once(() => port.tagCount(title), "tagCount", "", title),
-    nodes: (tag) => once(() => port.nodes(tag), "nodes", "", tag),
-    values: (tag, property) => once(() => port.values(tag, property), "values", property.ident, tag),
-    names: (tag, property) => once(() => port.names(tag, property), "names", property?.ident, tag),
-    links: (tag, property) => once(() => port.links(tag, property), "links", property.ident, tag),
+    nodes: (tag, only) => once(() => port.nodes(tag, only), "nodes", "", tag, only),
+    values: (tag, property, only) =>
+      once(() => port.values(tag, property, only), "values", property.ident, tag, only),
+    names: (tag, property, only) =>
+      once(() => port.names(tag, property, only), "names", property?.ident, tag, only),
+    links: (tag, property, only, side) =>
+      once(() => port.links(tag, property, only, side), "links", property.ident, tag, only, side),
     async write(uuid, property, value) {
       const prefix = `[${JSON.stringify(property.ident)},`;
-      for (const key of cache.keys()) if (key.startsWith(prefix)) cache.delete(key);
+      for (const key of data.keys()) if (key.startsWith(prefix)) data.delete(key);
       await port.write(uuid, property, value);
     },
     removeLeftovers: (property) => port.removeLeftovers(property),
@@ -213,19 +300,36 @@ export function cachedPort(port: GraphPort): GraphPort & { seen(): PropertyInfo[
 /** now() has minute precision: a stored value that changed on every run would never settle. */
 export const currentMinute = () => Math.floor(Date.now() / 60000) * 60000;
 
-/** Runs rules in order. A failing rule is reported and does not stop the others. */
+/**
+ * Runs rules in order. A failing rule is reported and does not stop the others.
+ *
+ * With `targeted`, only the changed nodes and what depends on them are computed. A rule fails as a
+ * whole when one node fails, so a rule that failed before, or fails now, is computed over every node:
+ * the outcome is the one a pass over everything gives. `memory` must be the same object from pass to pass.
+ */
 export async function runRules(
   rules: Rule[],
   port: GraphPort,
   now: number = currentMinute(),
   guard?: UndoGuard,
+  memory: LinkMemory = new Map(),
+  targeted?: Targeted,
 ): Promise<RuleResult[]> {
   const results: RuleResult[] = [];
   for (const rule of rules) {
-    try {
-      results.push({ text: rule.text, ...(await runRule(rule, port, now, guard)), error: null });
-    } catch (err) {
-      results.push({ text: rule.text, written: 0, held: 0, error: (err as Error).message });
+    const attempts = targeted && !targeted.failed.has(rule.text) ? [targeted.dirty, null] : [null];
+    for (const dirty of attempts) {
+      try {
+        results.push({
+          text: rule.text,
+          ...(await runRule(rule, port, now, guard, dirty, memory)),
+          error: null,
+        });
+        break;
+      } catch (err) {
+        if (dirty) continue;
+        results.push({ text: rule.text, written: 0, held: 0, error: (err as Error).message });
+      }
     }
   }
   return results;

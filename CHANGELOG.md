@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.0 - 2026-12-17
+
+### Changed
+
+- A change to a node is computed at once, and the time no longer grows with the graph. When you change a value, a tag or a name, or delete a node, the plugin computes only the changed nodes and the results that depend on them: the rollups over the nodes they link to, now and before the change, and the formulas that read their name through a Node property. Until now every change recalculated all rules over all nodes.
+- Everything is still computed when the graph opens, when a rule, a formula, a property or a tag changes, once an hour, on `Computed properties: recalculate`, and once in the background 30 seconds after your last change, as a check.
+- A rule with a problem is computed over all its nodes on each change until the problem is gone, as before: one node that fails stops the rule for every node.
+
+Measured in app.logseq.com with two formulas and two rollups, after one number was edited:
+
+| Items | Formula result, 1.0.0 | Formula result, 1.1.0 | Rollup, 1.0.0 | Rollup, 1.1.0 | Queries per edit |
+| --- | --- | --- | --- | --- | --- |
+| 200 | 0.2 s | 0.12 s | 0.3 s | 0.12 to 0.17 s | 60, now 23 |
+| 1,000 | 0.6 s | 0.10 to 0.14 s | 0.75 s | 0.17 to 0.22 s | 60, now 23 |
+
 ## 1.0.2 - 2026-12-17
 
 ### Changed

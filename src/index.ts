@@ -1,10 +1,18 @@
 import "@logseq/libs";
-import { blocksToCheck, type ChangeEvent } from "./changes";
+import { type ChangeEvent, planFor } from "./changes";
 import { createUndoGuard } from "./compute";
-import { cachedPort, cleanLeftovers, type PropertyInfo, type RuleResult, runRules } from "./engine";
+import {
+  cachedPort,
+  cleanLeftovers,
+  type LinkMemory,
+  type PropertyInfo,
+  type RuleResult,
+  runRules,
+  type Schema,
+} from "./engine";
 import { createGraph, RULES_PAGE } from "./graph";
 import { blocksByText, type Mark, markStyle, NO_MARKS } from "./marks";
-import { parseRules, propertyRules, type RuleError } from "./rules";
+import { parseRules, propertyRules, type Rule, type RuleError } from "./rules";
 import { createRunner } from "./runner";
 import { hostSdk } from "./sdk";
 
@@ -19,52 +27,123 @@ type Outcome = { written: number; held: number; cleaned: number; problems: strin
 
 /** After an undo of a computed value, wait this long for further undos before computing it again. */
 const UNDO_QUIET_MS = 5000;
-/** A page change starts a pass when the last one is older than this: it catches a change the app did not report. */
+/** A page change starts a pass over everything when the last one is older than this: it catches a change the app did not report. */
 const STALE_MS = 5 * 60 * 1000;
+/** After passes over changed nodes, and this long without a new one, a pass over everything checks their work. */
+const VERIFY_MS = 30 * 1000;
+/** More changed nodes than this are not followed one by one. */
+const MAX_CHANGED = 1000;
+
+/** The rules as read at the last pass over everything, with what is needed to mark their problems. */
+type RuleSet = {
+  rules: Rule[];
+  errors: RuleError[];
+  lines: Array<[string, string]>;
+  formulas: Array<[string, string, string]>;
+};
 
 async function main() {
   const graph = createGraph(hostSdk);
   let lastProblems = "";
   const undoGuard = createUndoGuard();
   let resumeAfterUndo: ReturnType<typeof setTimeout> | undefined;
-  /** The properties the rules asked for in the last pass; null until a pass has run on this graph. */
+  /** The properties the rules asked for in the last pass over everything; null until one has run on this graph. */
   let used: PropertyInfo[] | null = null;
-  let lastPassAt = 0;
+  let lastFullAt = 0;
+  let ruleSet: RuleSet | null = null;
+  /** Rules that gave an error at the last pass; see runRules. */
+  let failed = new Set<string>();
+  const memory: LinkMemory = new Map();
+  /** Properties and tags by title. A pass over everything starts it anew; such a pass follows every change to them. */
+  let schema: Schema = new Map();
+  /** The next pass covers everything. Otherwise it covers `changed`, after `edited` is checked for rule text. */
+  let fullDue = true;
+  let changed = new Set<string>();
+  let edited = new Set<string>();
+  let verify: ReturnType<typeof setTimeout> | undefined;
   /** Problems found while a block was being typed wait for the next page change. */
   let unreported = false;
 
-  /** `clean` also removes value blocks left behind by versions before 1.0.1; only the command asks for it. */
-  async function recalculate(clean = false): Promise<Outcome> {
-    // Checked on every run: the app can switch between file and DB graphs after the plugin starts.
-    if (!(await logseq.App.checkCurrentIsDbGraph()))
-      return { written: 0, held: 0, cleaned: 0, problems: [], style: NO_MARKS };
+  async function readRules(): Promise<RuleSet> {
     const lines = await graph.ruleLines();
     const formulas = await graph.propertyFormulas();
     const page = parseRules(lines.map(([text]) => text));
     const onProperties = propertyRules(formulas.map(([property, text]) => [property, text]));
-    const rules = [...page.rules, ...onProperties.rules];
-    const port = cachedPort(graph);
-    const results = await runRules(rules, port, undefined, undoGuard);
-    used = port.seen();
-    lastPassAt = Date.now();
-    const cleaned = clean ? await cleanLeftovers(rules, graph) : 0;
-    const failed = [
-      ...page.errors,
-      ...onProperties.errors,
-      ...results.filter((r) => r.error !== null),
-    ] as Array<RuleError | RuleResult>;
-    const blocks = blocksByText(lines, formulas);
-    const marks: Mark[] = failed.map((f) => ({
-      blocks: blocks.get(f.text) ?? [],
-      message: ("message" in f ? f.message : f.error) ?? "",
-    }));
     return {
-      written: results.reduce((total, r) => total + r.written, 0),
-      held: results.reduce((total, r) => total + r.held, 0),
-      cleaned,
-      problems: failed.map((f) => `${f.text}: ${"message" in f ? f.message : f.error}`),
-      style: markStyle(marks),
+      rules: [...page.rules, ...onProperties.rules],
+      errors: [...page.errors, ...onProperties.errors],
+      lines,
+      formulas,
     };
+  }
+
+  /**
+   * One pass: over the nodes changed since the last one, or over everything when that is due, when a
+   * rule or formula may have changed, or when `everything` asks for it. `clean` also removes value
+   * blocks left behind by versions before 1.0.1; only the command asks for it.
+   */
+  async function recalculate(everything = false, clean = false): Promise<Outcome> {
+    // Checked on every run: the app can switch between file and DB graphs after the plugin starts.
+    if (!(await logseq.App.checkCurrentIsDbGraph()))
+      return { written: 0, held: 0, cleaned: 0, problems: [], style: NO_MARKS };
+    const nodes = changed;
+    const blocks = [...edited];
+    let full = everything || fullDue || ruleSet === null || nodes.size > MAX_CHANGED;
+    changed = new Set();
+    edited = new Set();
+    fullDue = false;
+    try {
+      if (!full) full = await graph.holdsRuleText(blocks);
+      if (full || ruleSet === null) {
+        ruleSet = await readRules();
+        memory.clear();
+        schema = new Map();
+      } else {
+        // A Text value edited by hand is a change to the node that holds it.
+        for (const owner of await graph.owners([...nodes])) nodes.add(owner);
+      }
+      const { rules, errors, lines, formulas } = ruleSet;
+      const port = cachedPort(graph, schema);
+      const results = await runRules(
+        rules,
+        port,
+        undefined,
+        undoGuard,
+        memory,
+        full ? undefined : { dirty: nodes, failed },
+      );
+      failed = new Set(results.filter((r) => r.error !== null).map((r) => r.text));
+      clearTimeout(verify);
+      if (full) {
+        used = port.seen();
+        lastFullAt = Date.now();
+      } else {
+        verify = setTimeout(() => {
+          fullDue = true;
+          runner.trigger();
+        }, VERIFY_MS);
+      }
+      const cleaned = clean ? await cleanLeftovers(rules, graph) : 0;
+      const problemsFound = [...errors, ...results.filter((r) => r.error !== null)] as Array<
+        RuleError | RuleResult
+      >;
+      const blocksOf = blocksByText(lines, formulas);
+      const marks: Mark[] = problemsFound.map((f) => ({
+        blocks: blocksOf.get(f.text) ?? [],
+        message: ("message" in f ? f.message : f.error) ?? "",
+      }));
+      return {
+        written: results.reduce((total, r) => total + r.written, 0),
+        held: results.reduce((total, r) => total + r.held, 0),
+        cleaned,
+        problems: problemsFound.map((f) => `${f.text}: ${"message" in f ? f.message : f.error}`),
+        style: markStyle(marks),
+      };
+    } catch (err) {
+      // What this pass was to cover is lost: the next one covers everything.
+      fullDue = true;
+      throw err;
+    }
   }
 
   /** Shows each problem under its rule or formula block; see marks.ts. */
@@ -92,6 +171,7 @@ async function main() {
     clearTimeout(resumeAfterUndo);
     resumeAfterUndo = setTimeout(() => {
       undoGuard.clear();
+      fullDue = true;
       runner.trigger();
     }, UNDO_QUIET_MS);
   }
@@ -120,7 +200,7 @@ async function main() {
     async () => {
       runner.resume();
       undoGuard.clear();
-      const { written, cleaned, problems, style } = await recalculate(true);
+      const { written, cleaned, problems, style } = await recalculate(true, true);
       showMarks(style);
       lastProblems = problems.join("\n");
       const summary =
@@ -147,27 +227,46 @@ async function main() {
     },
   );
 
-  /** Text typed in ordinary blocks cannot change a result; see changes.ts. In doubt, the answer is yes. */
-  async function touchesRules(event: ChangeEvent): Promise<boolean> {
-    const uuids = used && blocksToCheck(event);
-    if (!used || !uuids) return true;
-    try {
-      return !(await graph.plainBlocks(uuids, used));
-    } catch {
-      return true;
+  /**
+   * Text typed in ordinary blocks cannot change a result and starts no pass. Other edits of nodes start a
+   * pass over those nodes. Everything else, and anything not understood, starts a pass over everything.
+   */
+  async function onChange(event: ChangeEvent) {
+    // When everything is due anyway, there is nothing to follow.
+    const plan = fullDue || changed.size > MAX_CHANGED ? null : planFor(event);
+    if (!plan) fullDue = true;
+    else {
+      if (plan.mayIgnore && used && (await graph.plainBlocks(plan.blocks, used).catch(() => false))) return;
+      for (const uuid of plan.nodes) changed.add(uuid);
+      for (const uuid of plan.blocks) edited.add(uuid);
     }
+    runner.trigger();
+  }
+
+  function forgetGraph() {
+    used = null;
+    ruleSet = null;
+    failed = new Set();
+    changed = new Set();
+    edited = new Set();
+    fullDue = true;
   }
 
   const offHooks: unknown[] = [
-    logseq.DB.onChanged(async (event) => {
-      if (await touchesRules(event as ChangeEvent)) runner.trigger();
+    logseq.DB.onChanged((event) => {
+      onChange(event as ChangeEvent).catch(() => {
+        fullDue = true;
+        runner.trigger();
+      });
     }),
     // Leaving the rules page is when a half-typed rule is finished: run again so its problems are reported.
     logseq.App.onRouteChanged(() => {
-      if (unreported || Date.now() - lastPassAt > STALE_MS) runner.trigger();
+      if (!unreported && Date.now() - lastFullAt <= STALE_MS) return;
+      fullDue = true;
+      runner.trigger();
     }),
     logseq.App.onCurrentGraphChanged(() => {
-      used = null;
+      forgetGraph();
       lastProblems = "";
       undoGuard.clear();
       runner.resume();
@@ -175,11 +274,18 @@ async function main() {
     }),
   ];
   // Time-based formulas (today(), now(), relative()) need a run even when nothing was edited.
-  const hourly = setInterval(() => runner.trigger(), 60 * 60 * 1000);
+  const hourly = setInterval(
+    () => {
+      fullDue = true;
+      runner.trigger();
+    },
+    60 * 60 * 1000,
+  );
   logseq.beforeunload(async () => {
     for (const off of offHooks) if (typeof off === "function") off();
     clearInterval(hourly);
     clearTimeout(resumeAfterUndo);
+    clearTimeout(verify);
   });
 
   runner.trigger();

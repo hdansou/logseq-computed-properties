@@ -98,9 +98,10 @@ To roll up only some of the nodes, compute the filtered value on the source firs
 
 ## When values are recalculated
 
-- When something changes that a rule can depend on, once an hour, and when you run `Computed properties: recalculate`.
+- When you change a value, a tag or a name, or delete a node: only the changed nodes are computed, with the results that depend on them (a rollup over the nodes they link to, a formula that reads their name through a Node property). The time this takes does not grow with the size of the graph.
+- Everything is computed when the graph opens, when a rule, a formula, a property or a tag changes, once an hour, and when you run `Computed properties: recalculate`. Half a minute after your last change, everything is also computed once in the background as a check.
 - Text typed in an ordinary block starts no recalculation. A block is ordinary when it has no tag, holds none of the properties your rules use, is not linked to by a Node property that a rule reads, and is not on the rules page or on a property's page.
-- If a value looks out of date, run `Computed properties: recalculate`. Opening another page also recalculates when the last recalculation is more than five minutes old.
+- If a value looks out of date, run `Computed properties: recalculate`. Opening another page also computes everything when that was last done more than five minutes ago.
 - Versions before 1.0.1 left a hidden block under the node each time a Text or URL result changed. Run `Computed properties: recalculate` once to remove them. It removes them only for properties that have a rule or a formula, and keeps a hidden block that has children.
 - Only on devices where the plugin runs. A change made on mobile is picked up the next time the graph is open on desktop.
 
