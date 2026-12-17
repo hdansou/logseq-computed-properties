@@ -57,6 +57,7 @@ Performance (reported 2026-12-15, choice of 2026-12-17: quick relief first, then
   - Live, stable desktop app 2.0.4, second instance, throwaway graph `cp-perf-big` (130,000 blocks), a trivial query every 300 ms as a latency probe. Released build: longest wait 56 s after the plugin started; Enter after typing stored the new block after 37 s. Fixed build: longest wait 23 ms after start, 84 ms while typing, Enter 49 ms. With the rule `Item.Total = Quantity * Price`: 3,000 totals written in 48 s, Enter meanwhile 58 ms, longest wait 48 ms while writing and 286 ms in the check pass after; Item 5 = 42, Item 2999 = 44; Quantity of Item 5 set to 10, Total 70 after 116 ms
   - A datascript limit met on the way: a clause that names one variable twice is refused when no other variable is bound (`[(get-else $ ?b :block/page ?b) ?pg]`), hence the `identity` copy in `pageOf`; `missing?` and patterns refuse entity id 0
   - Not checked: the nightly app (a second instance of it could open the graph the user has open), the web app, the user's own graph (never touched), rollups on the large graph (no links in it)
+- [x] T29 Release 1.1.1 (2026-12-17): CI and publish green, the zip holds version 1.1.1 and `index-DudLbG38.js` (the build checked live). Marketplace install in app.logseq.com, new browser profile: version 1.1.1 loaded, `Item.Total = Quantity * Price` stored 13.5, then 45 after Quantity changed to 10
 
 Open:
 - Nothing
