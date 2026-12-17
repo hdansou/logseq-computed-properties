@@ -4,7 +4,7 @@
 
 ### Changed
 
-- A change to a node is computed at once, and the time no longer grows with the graph. When you change a value, a tag or a name, or delete a node, the plugin computes only the changed nodes and the results that depend on them: the rollups over the nodes they link to, now and before the change, and the formulas that read their name through a Node property. Until now every change recalculated all rules over all nodes.
+- A change to a node is computed at once, and the time grows only slowly with the graph (0.12 s at 200 items, 0.22 to 0.28 s at 3,000). When you change a value, a tag or a name, or delete a node, the plugin computes only the changed nodes and the results that depend on them: the rollups over the nodes they link to, now and before the change, and the formulas that read their name through a Node property. Until now every change recalculated all rules over all nodes.
 - Everything is still computed when the graph opens, when a rule, a formula, a property or a tag changes, once an hour, on `Computed properties: recalculate`, and once in the background 30 seconds after your last change, as a check.
 - A rule with a problem is computed over all its nodes on each change until the problem is gone, as before: one node that fails stops the rule for every node.
 
