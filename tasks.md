@@ -59,4 +59,4 @@ Performance (reported 2026-12-15, choice of 2026-12-17: quick relief first, then
   - Not checked: the nightly app (a second instance of it could open the graph the user has open), the web app, the user's own graph (never touched), rollups on the large graph (no links in it)
 
 Open:
-- Release 1.1.1: the fix is committed locally; push, tag `v1.1.1` and the GitHub release wait for the go-ahead
+- Nothing
