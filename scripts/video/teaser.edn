@@ -1,0 +1,12 @@
+{:properties {:user.property/quantity {:logseq.property/type :number :block/title "Quantity" :db/cardinality :db.cardinality/one}
+              :user.property/unit-price {:logseq.property/type :number :block/title "Unit price" :db/cardinality :db.cardinality/one}
+              :user.property/total {:logseq.property/type :number :block/title "Total" :db/cardinality :db.cardinality/one}
+              :user.property/order {:logseq.property/type :node :block/title "Order" :db/cardinality :db.cardinality/one}
+              :user.property/order-total {:logseq.property/type :number :block/title "Order total" :db/cardinality :db.cardinality/one}}
+ :classes {:user.class/Item {:block/title "Item" :build/class-properties [:user.property/order :user.property/quantity :user.property/unit-price :user.property/total]}
+           :user.class/Order {:block/title "Order" :build/class-properties [:user.property/order-total]}}
+ :pages-and-blocks
+ [{:page {:block/title "Order 1042" :block/uuid #uuid "6b23aaaa-0000-4000-8000-000000001042" :build/keep-uuid? true :build/tags [:user.class/Order]}
+   :blocks [{:block/title "Notebook" :build/tags [:user.class/Item] :build/properties {:user.property/order [:block/uuid #uuid "6b23aaaa-0000-4000-8000-000000001042"] :user.property/quantity 3 :user.property/unit-price 4.5}}
+            {:block/title "Fountain pen" :build/tags [:user.class/Item] :build/properties {:user.property/order [:block/uuid #uuid "6b23aaaa-0000-4000-8000-000000001042"] :user.property/quantity 1 :user.property/unit-price 39}}
+            {:block/title "Ink bottle" :build/tags [:user.class/Item] :build/properties {:user.property/order [:block/uuid #uuid "6b23aaaa-0000-4000-8000-000000001042"] :user.property/quantity 2 :user.property/unit-price 12.5}}]}]}
