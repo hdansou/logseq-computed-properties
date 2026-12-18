@@ -120,6 +120,7 @@ Time from one edited number to the stored result, measured on 2026-12-17 in app.
 - A recalculation of everything is slower and grows with the graph. The first one on a new graph of 3,000 items, with 6,600 values to store, took 159 seconds. Later ones store only the values that changed.
 - A rule that has a problem is computed over all its nodes on each change until you fix it.
 - On a large graph (130,000 blocks, 3,000 tagged items, desktop app 2.0.4): Enter after typing stores the new block in 0.05 s, also while results are being written; a formula result follows an edited number in 0.12 s; the database never waited longer than 0.3 s for the plugin. Versions before 1.1.1 froze editing on such a graph: update if you run one.
+- Rollups on that graph (3,000 items linked to 300 orders): an order's sum follows an edited number in 0.23 s; an item moved to another order updates both orders in 0.45 s. While 3,600 results were first written, Enter took 0.3 s.
 
 ## Shared graphs
 
