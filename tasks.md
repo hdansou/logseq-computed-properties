@@ -60,4 +60,6 @@ Performance (reported 2026-12-15, choice of 2026-12-17: quick relief first, then
 - [x] T29 Release 1.1.1 (2026-12-17): CI and publish green, the zip holds version 1.1.1 and `index-DudLbG38.js` (the build checked live). Marketplace install in app.logseq.com, new browser profile: version 1.1.1 loaded, `Item.Total = Quantity * Price` stored 13.5, then 45 after Quantity changed to 10
 
 Open:
-- Nothing
+- [ ] T30 Rollups on a large graph (asked 2026-12-18): 130,000 blocks, 3,000 items linked to 300 orders; fill, Enter meanwhile, one number edit, one item moved to another order, the check pass
+- [ ] T31 Teaser video for the Discord and X announcement (decided 2026-12-18: tells what the plugin does, 30 s, 1920×1080, light theme, captions, no sound). One sample first, for the owner to judge. Method as for `docs/teaser.mp4` of 2026-12-12: a second desktop instance on a throwaway graph, caption and pointer overlays, CDP screencast frames, ffmpeg
+- [ ] T32 Walkthrough video, about 2 minutes (decided 2026-12-18): rules page, formula, rollup, a problem message, install from the marketplace. After the teaser sample is judged
