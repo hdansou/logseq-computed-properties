@@ -13,6 +13,7 @@
   .inputs { margin-top: 56px; display: flex; gap: 20px; justify-content: center; }
   .chip { font-size: 32px; color: #c6d3df; background: #1d2630; border-radius: 12px; padding: 12px 24px; }
   .result { margin-top: 64px; font-size: 84px; font-weight: 700; color: #7ee0b5; }
+  .result.long { font-size: 60px; }
   .result span { color: #5f7386; font-weight: 400; margin-right: 24px; }
   #groups { position: absolute; left: 0; right: 0; bottom: 96px; display: flex; justify-content: center; gap: 18px; }
   #groups div { font-size: 28px; padding: 10px 26px; border-radius: 999px; color: #5f7386; border: 2px solid #1d2630; }
@@ -29,7 +30,8 @@
 <div class="card" id="intro"><h1></h1><p></p></div>
 <div class="card" id="outro"><h1>Computed Properties</h1><p>Formulas and rollups for Logseq DB graphs</p><code class="mono">Plugins → Marketplace → Computed Properties</code></div>
 <script>
-const INTRO = 2.0, PER = 1.9, OUTRO = 3.2;
+const INTRO = 2.0, OUTRO = 3.2;
+let PER = 1.9;
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 // One span per character, so the typing effect can reveal them one by one.
 function paint(formula) {
@@ -40,11 +42,12 @@ function paint(formula) {
   return [...formula].map((c, i) => `<span class="c ${cls[i]}">${esc(c)}</span>`).join("");
 }
 let items = [], groups = [], total = 0, els = [];
-window.setup = (data, introTitle, introSub) => {
+window.setup = (data, introTitle, introSub, per) => {
+  if (per) PER = per;
   items = data; groups = [...new Set(data.map((d) => d.group))];
   document.querySelector("#intro h1").textContent = introTitle; document.querySelector("#intro p").textContent = introSub;
   document.getElementById("groups").innerHTML = groups.map((g) => `<div>${g}</div>`).join("");
-  document.getElementById("stage").innerHTML = data.map((d) => `<div class="item"><div class="formula mono ${d.formula.length > 40 ? "small" : ""}">${paint(d.formula)}<span class="caret"></span></div><div class="inputs">${d.inputs.map((i) => `<div class="chip mono">${esc(i)}</div>`).join("")}</div><div class="result mono"><span>=</span>${esc(d.result)}</div></div>`).join("");
+  document.getElementById("stage").innerHTML = data.map((d) => `<div class="item"><div class="formula mono ${d.formula.length > 40 ? "small" : ""}">${paint(d.formula)}<span class="caret"></span></div><div class="inputs">${d.inputs.map((i) => `<div class="chip mono">${esc(i)}</div>`).join("")}</div><div class="result mono ${d.result.length > 22 ? "long" : ""}"><span>=</span>${esc(d.result)}</div></div>`).join("");
   els = [...document.querySelectorAll(".item")];
   total = INTRO + data.length * PER + OUTRO;
   return total;
@@ -59,15 +62,16 @@ window.render = (t) => {
   els.forEach((el, i) => {
     const lt = t - INTRO - i * PER;
     if (lt < 0 || lt > PER) { el.style.opacity = 0; return; }
-    const out = clamp((lt - (PER - 0.25)) / 0.25);
+    const k = PER / 1.9;
+    const out = clamp((lt - (PER - 0.25 * k)) / (0.25 * k));
     el.style.opacity = 1 - out;
     el.style.transform = `translateY(${-50 * ease(out)}px)`;
-    const chars = el.querySelectorAll(".c"); const shown = Math.ceil(clamp(lt / 0.5) * chars.length);
+    const chars = el.querySelectorAll(".c"); const shown = Math.ceil(clamp(lt / (0.5 * k)) * chars.length);
     chars.forEach((c, k) => c.classList.toggle("dim", k >= shown));
-    el.querySelector(".caret").style.visibility = lt < 0.6 ? "visible" : "hidden";
-    const inp = el.querySelector(".inputs"); const a = ease((lt - 0.45) / 0.3);
+    el.querySelector(".caret").style.visibility = lt < 0.6 * k ? "visible" : "hidden";
+    const inp = el.querySelector(".inputs"); const a = ease((lt - 0.45 * k) / (0.3 * k));
     inp.style.opacity = a; inp.style.transform = `translateY(${20 * (1 - a)}px)`;
-    const res = el.querySelector(".result"); const b = ease((lt - 0.8) / 0.25);
+    const res = el.querySelector(".result"); const b = ease((lt - 0.8 * k) / (0.25 * k));
     res.style.opacity = b; res.style.transform = `scale(${0.85 + 0.15 * b})`;
   });
   document.querySelectorAll("#groups div").forEach((g, i) => g.classList.toggle("on", groups[i] === items[cur].group));
