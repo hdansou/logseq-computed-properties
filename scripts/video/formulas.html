@@ -1,0 +1,77 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; background: #101418; overflow: hidden; color: #fff; font-family: Inter, -apple-system, "Helvetica Neue", sans-serif; }
+  .mono { font-family: "SF Mono", Menlo, monospace; }
+  #brand { position: absolute; left: 80px; top: 64px; font-size: 30px; font-weight: 600; color: #9fb3c8; }
+  #count { position: absolute; right: 80px; top: 64px; font-size: 30px; color: #5f7386; font-variant-numeric: tabular-nums; }
+  .item { position: absolute; left: 0; right: 0; top: 300px; text-align: center; opacity: 0; }
+  .formula { font-size: 62px; font-weight: 500; white-space: pre; display: inline-block; text-align: left; }
+  .formula.small { font-size: 50px; }
+  .fn { color: #7ee0b5; } .str { color: #f2c97d; } .num { color: #8ec7ff; } .dim { visibility: hidden; }
+  .caret { display: inline-block; width: 4px; height: 1.05em; background: #7ee0b5; vertical-align: -0.18em; margin-left: 2px; }
+  .inputs { margin-top: 56px; display: flex; gap: 20px; justify-content: center; }
+  .chip { font-size: 32px; color: #c6d3df; background: #1d2630; border-radius: 12px; padding: 12px 24px; }
+  .result { margin-top: 64px; font-size: 84px; font-weight: 700; color: #7ee0b5; }
+  .result span { color: #5f7386; font-weight: 400; margin-right: 24px; }
+  #groups { position: absolute; left: 0; right: 0; bottom: 96px; display: flex; justify-content: center; gap: 18px; }
+  #groups div { font-size: 28px; padding: 10px 26px; border-radius: 999px; color: #5f7386; border: 2px solid #1d2630; }
+  #groups div.on { color: #101418; background: #7ee0b5; border-color: #7ee0b5; font-weight: 600; }
+  #bar { position: absolute; left: 0; bottom: 0; height: 8px; background: #7ee0b5; }
+  .card { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; background: #101418; opacity: 0; }
+  .card h1 { font-size: 108px; font-weight: 700; letter-spacing: -2px; margin: 0; }
+  .card p { font-size: 46px; color: #9fb3c8; margin: 0; }
+  .card code { font-size: 42px; background: #1d2630; color: #7ee0b5; padding: 18px 36px; border-radius: 14px; margin-top: 20px; }
+</style>
+<div id="brand">Computed Properties</div><div id="count" class="mono"></div>
+<div id="stage"></div>
+<div id="groups"></div><div id="bar"></div>
+<div class="card" id="intro"><h1></h1><p></p></div>
+<div class="card" id="outro"><h1>Computed Properties</h1><p>Formulas and rollups for Logseq DB graphs</p><code class="mono">Plugins → Marketplace → Computed Properties</code></div>
+<script>
+const INTRO = 2.0, PER = 1.9, OUTRO = 3.2;
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+// One span per character, so the typing effect can reveal them one by one.
+function paint(formula) {
+  const cls = new Array(formula.length).fill("");
+  for (const m of formula.matchAll(/"[^"]*"/g)) cls.fill("str", m.index, m.index + m[0].length);
+  for (const m of formula.matchAll(/\b[a-z]+(?=\()/g)) if (!cls[m.index]) cls.fill("fn", m.index, m.index + m[0].length);
+  for (const m of formula.matchAll(/\b\d+(\.\d+)?\b/g)) if (!cls[m.index]) cls.fill("num", m.index, m.index + m[0].length);
+  return [...formula].map((c, i) => `<span class="c ${cls[i]}">${esc(c)}</span>`).join("");
+}
+let items = [], groups = [], total = 0, els = [];
+window.setup = (data, introTitle, introSub) => {
+  items = data; groups = [...new Set(data.map((d) => d.group))];
+  document.querySelector("#intro h1").textContent = introTitle; document.querySelector("#intro p").textContent = introSub;
+  document.getElementById("groups").innerHTML = groups.map((g) => `<div>${g}</div>`).join("");
+  document.getElementById("stage").innerHTML = data.map((d) => `<div class="item"><div class="formula mono ${d.formula.length > 40 ? "small" : ""}">${paint(d.formula)}<span class="caret"></span></div><div class="inputs">${d.inputs.map((i) => `<div class="chip mono">${esc(i)}</div>`).join("")}</div><div class="result mono"><span>=</span>${esc(d.result)}</div></div>`).join("");
+  els = [...document.querySelectorAll(".item")];
+  total = INTRO + data.length * PER + OUTRO;
+  return total;
+};
+const clamp = (x) => Math.max(0, Math.min(1, x));
+const ease = (x) => 1 - Math.pow(1 - clamp(x), 3);
+window.render = (t) => {
+  document.getElementById("intro").style.opacity = t < INTRO - 0.4 ? 1 : 1 - clamp((t - (INTRO - 0.4)) / 0.4);
+  const end = INTRO + items.length * PER;
+  document.getElementById("outro").style.opacity = clamp((t - end) / 0.4);
+  const cur = Math.max(0, Math.min(items.length - 1, Math.floor((t - INTRO) / PER)));
+  els.forEach((el, i) => {
+    const lt = t - INTRO - i * PER;
+    if (lt < 0 || lt > PER) { el.style.opacity = 0; return; }
+    const out = clamp((lt - (PER - 0.25)) / 0.25);
+    el.style.opacity = 1 - out;
+    el.style.transform = `translateY(${-50 * ease(out)}px)`;
+    const chars = el.querySelectorAll(".c"); const shown = Math.ceil(clamp(lt / 0.5) * chars.length);
+    chars.forEach((c, k) => c.classList.toggle("dim", k >= shown));
+    el.querySelector(".caret").style.visibility = lt < 0.6 ? "visible" : "hidden";
+    const inp = el.querySelector(".inputs"); const a = ease((lt - 0.45) / 0.3);
+    inp.style.opacity = a; inp.style.transform = `translateY(${20 * (1 - a)}px)`;
+    const res = el.querySelector(".result"); const b = ease((lt - 0.8) / 0.25);
+    res.style.opacity = b; res.style.transform = `scale(${0.85 + 0.15 * b})`;
+  });
+  document.querySelectorAll("#groups div").forEach((g, i) => g.classList.toggle("on", groups[i] === items[cur].group));
+  document.getElementById("count").textContent = `${String(cur + 1).padStart(2, "0")} / ${items.length}`;
+  document.getElementById("bar").style.width = `${clamp((t - INTRO) / (items.length * PER)) * 1920}px`;
+};
+</script>
