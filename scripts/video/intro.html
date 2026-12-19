@@ -1,0 +1,26 @@
+<!doctype html><meta charset="utf-8">
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; background: #101418; overflow: hidden; color: #fff; font-family: Inter, -apple-system, "Helvetica Neue", sans-serif; }
+  body { display: flex; flex-direction: column; justify-content: center; padding: 0 140px; box-sizing: border-box; }
+  .head { display: flex; align-items: center; gap: 44px; }
+  .head svg { width: 150px; height: 150px; flex: none; }
+  h1 { font-size: 104px; font-weight: 700; margin: 0; letter-spacing: -1px; }
+  .sub { font-size: 46px; color: #9fb3c8; margin: 14px 0 0; }
+  .rules { margin-top: 76px; display: flex; flex-direction: column; gap: 26px; font-family: "SF Mono", Menlo, monospace; font-size: 40px; }
+  .rule { display: flex; align-items: center; gap: 36px; }
+  .rule code { font-family: inherit; background: #1d2630; color: #e6edf3; padding: 20px 34px; border-radius: 14px; }
+  .fn { color: #7ee0b5; } .str { color: #f2c97d; } .num { color: #8ec7ff; } .op { color: #5f7386; }
+  .res { color: #7ee0b5; font-weight: 700; } .res span { color: #5f7386; font-weight: 400; margin-right: 16px; }
+  .foot { margin-top: 76px; font-size: 34px; color: #5f7386; }
+  .foot b { color: #9fb3c8; font-weight: 600; }
+</style>
+<div class="head">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#4a63c8"/><g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M31 14c-6-1-9 2-10 8l-5 28M13 28h15"/><path d="M36 31l13 17M49 31L36 48" stroke="#ffd166"/></g></svg>
+  <div><h1>Computed Properties</h1><p class="sub">Formulas and rollups for Logseq DB graphs</p></div>
+</div>
+<div class="rules">
+  <div class="rule"><code>Item.Total <span class="op">=</span> Quantity <span class="op">*</span> Unit price</code><div class="res"><span>=</span>45</div></div>
+  <div class="rule"><code>Item.Size <span class="op">=</span> <span class="fn">if</span>(Total <span class="op">&gt;</span> <span class="num">30</span>, <span class="str">"Large"</span>, <span class="str">"Small"</span>)</code><div class="res"><span>=</span>Large</div></div>
+  <div class="rule"><code>Order.Order total <span class="op">=</span> <span class="fn">sum</span>(Item.Total via Order)</code><div class="res"><span>=</span>109</div></div>
+</div>
+<div class="foot"><b>53 functions</b> · <b>rollups</b> · results stored as real properties · desktop and web app</div>
